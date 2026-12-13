@@ -1,0 +1,6 @@
+build/
+out/
+.vs/
+*.obj
+*.o
+CMakeUserPresets.json
