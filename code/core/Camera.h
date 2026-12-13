@@ -3,7 +3,9 @@
 #include "SceneConfig.h"
 #include <memory>
 namespace fw {
+enum class Shot { Front, Side, Overhead, Low };
 struct CameraSettings {
+    float duration=24;
     float speed=12, radius=scene::orbitRadius, height=scene::orbitHeight, rate=.2f;
 };
 class Camera {
@@ -22,5 +24,14 @@ public:
     float fov() const;
     void update(float dt);
     void reset();
+    void preset(Shot shot);
+    Shot shot() const;
+    void recordKey();
+    void undoKey();
+    void clearKeys();
+    std::size_t keyCount() const;
+    bool play(bool custom);
+    float progress() const;
+    bool customPath() const;
 };
 }

@@ -34,6 +34,7 @@ int Application::run(bool smoke) {
     glfwWindowHint(GLFW_SAMPLES,4);
     auto w = glfwCreateWindow(scene::width,scene::height,"Fireworks | Framework",nullptr,nullptr);
     if (!w) throw std::runtime_error("OpenGL 3.3 Core context unavailable");
+
     glfwMakeContextCurrent(w);
     if (!gladLoadGL(glfwGetProcAddress) || !GLAD_GL_VERSION_3_3)
         throw std::runtime_error("GLAD initialization failed");
@@ -71,6 +72,10 @@ int Application::run(bool smoke) {
             continue;
         }
         float elapsed=timer.tick(), dt=std::min(.1f,elapsed);
+        int logicalWidth,logicalHeight;
+        glfwGetWindowSize(w,&logicalWidth,&logicalHeight);
+        if (logicalWidth<=0 || logicalHeight<=0) continue;
+        panel.resize(logicalWidth,logicalHeight,float(b)/logicalHeight);
         ImGui_ImplOpenGL3_NewFrame();
         ImGui_ImplGlfw_NewFrame();
         ImGui::NewFrame();
@@ -83,7 +88,7 @@ int Application::run(bool smoke) {
         if (pressed(ImGuiKey_F5)) {
             try {
                 renderer.reload();
-                panel.reloadStatus="Shaders reloaded";
+                panel.reloadStatus="着色器已重载";
             } catch (const std::exception& e) {
                 panel.reloadStatus=e.what();
                 std::cerr << e.what() << '\n';
@@ -93,6 +98,8 @@ int Application::run(bool smoke) {
         if (pressed(ImGuiKey_1)) camera.setMode(CameraMode::Free);
         if (pressed(ImGuiKey_2)) camera.setMode(CameraMode::Fixed);
         if (pressed(ImGuiKey_3)) camera.setMode(CameraMode::Orbit);
+        if (pressed(ImGuiKey_4)) { camera.play(false); timer.setPaused(false); }
+        if (pressed(ImGuiKey_K)) camera.recordKey();
         if (pressed(ImGuiKey_R)) camera.reset();
         if (pressed(ImGuiKey_F11)) {
             if (glfwGetWindowMonitor(w)) glfwSetWindowMonitor(w,nullptr,x,y,width,height,0);
@@ -119,7 +126,7 @@ int Application::run(bool smoke) {
                 (key(GLFW_KEY_LEFT_SHIFT)||key(GLFW_KEY_RIGHT_SHIFT)?3.f:1.f));
         }
         int steps=timer.advance(elapsed);
-        camera.update(camera.mode()==CameraMode::Orbit ? float(steps*Timer::step) : dt);
+        camera.update((camera.mode()==CameraMode::Orbit || camera.mode()==CameraMode::Cinematic) ? float(steps*Timer::step) : dt);
         auto view=camera.view(float(a)/b);
         glViewport(0,0,a,b);
         renderer.draw(view,guides);
@@ -133,6 +140,7 @@ int Application::run(bool smoke) {
             ImGui::Render();
             ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
             glfwSwapBuffers(w);
+            if (smokeFrame==1 && std::getenv("FW_WIDE")) glfwSetWindowSize(w,2560,1351);
             continue;
         }
         if (smoke) {

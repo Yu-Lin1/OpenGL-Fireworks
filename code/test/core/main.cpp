@@ -44,4 +44,32 @@ int main() {
     CHECK(camera.view(1).eye==scene::eye);
     camera.reset();
     CHECK(camera.fov()==scene::fov);
+    CHECK(!camera.play(true));
+    camera.recordKey();
+    camera.preset(Shot::Side);
+    camera.update(1);
+    CHECK(camera.view(1).eye.x==90);
+    camera.recordKey();
+    camera.preset(Shot::Overhead);
+    camera.update(1);
+    CHECK(camera.view(1).eye.y>100);
+    camera.preset(Shot::Low);
+    camera.update(1);
+    CHECK(camera.view(1).eye.y<2);
+    CHECK(camera.play(true));
+    camera.update(.7f);
+    CHECK(glm::length(camera.view(1).eye-scene::eye)<.001f);
+    camera.update(camera.settings.duration/2);
+    CHECK(camera.view(1).eye.x==90);
+    camera.update(camera.settings.duration/2);
+    CHECK(glm::length(camera.view(1).eye-scene::eye)<.001f);
+    camera.undoKey();
+    CHECK(camera.keyCount()==1 && !camera.play(true));
+    camera.clearKeys();
+    CHECK(camera.keyCount()==0 && camera.play(false));
+    for (int i=0;i<300;++i) {
+        camera.update(.1f);
+        auto v=camera.view(1);
+        CHECK(v.eye.y>=.5f && std::isfinite(v.view[0][0]));
+    }
 }

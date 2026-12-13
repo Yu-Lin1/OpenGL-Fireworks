@@ -6,7 +6,7 @@
 namespace fw {
 // 右手系，Y 向上，湖面 y=0。长度用米，时间用秒，颜色用线性 RGB。
 enum class FireworkType { Sphere, Ring, Heart, Willow, Spiral };
-enum class CameraMode { Free, Fixed, Orbit };
+enum class CameraMode { Free, Fixed, Orbit, Cinematic };
 enum class ParticleKind { Rocket, Spark, Trail };
 
 struct FireworkConfig {
