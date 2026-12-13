@@ -11,6 +11,12 @@
 | 五 | [rendering](../code/rendering) | mirrorView 生成反射视图，PostProcessing 管理 FBO、HDR、Bloom、色调映射和反射纹理。 |
 | 六 | [interaction](../code/interaction) | GUI、Input、Audio、FireworkShow 负责控件、音量、静音、表演选择和播放时钟。 |
 
+## 框架接入
+
+[SceneConfig.h](../code/core/SceneConfig.h) 集中定义 1280×720 窗口、55° 视野、湖面、重力大小和默认镜头。默认高度 40 m，线框球半径 15 m 仅供尺度参考。Camera::rotate 接收弧度，CameraSettings::rate 使用弧度每秒。
+
+每帧调用 Timer::tick() 获取实际秒数，再调用一次 advance(dt) 得到本帧固定步数 n。用 Timer::step（1/120 秒）作为各子步 dt。advance 已计入 n 步，从 time() - n * step 开始，每步递增 step 并分发事件。单帧最多补算 0.25 秒的实际时间，暂停不积压时间。正式接入时仅保留一个时钟来源，避免再给表演系统乘一次倍速。DebugPanel::draw 的末参数 DebugStats 接收存活粒子数与活跃烟花数。
+
 ## 坐标与事件
 
 采用右手坐标，Y 向上，初始朝 −Z，湖面 y=0。长度用米，时间用秒，角度用弧度。颜色用线性 RGB。矩阵顺序为 projection × view × model。

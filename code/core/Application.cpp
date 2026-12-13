@@ -1,6 +1,9 @@
 #include "Application.h"
 #include "Camera.h"
-#include "Shader.h"
+#include "DebugPanel.h"
+#include <iostream>
+#include <fstream>
+#include <cstdlib>
 #include "Timer.h"
 #include <glad/gl.h>
 #include <GLFW/glfw3.h>
@@ -28,16 +31,18 @@ int Application::run(bool smoke) {
     glfwWindowHint(GLFW_OPENGL_PROFILE,GLFW_OPENGL_CORE_PROFILE);
     glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT,GL_TRUE);
     glfwWindowHint(GLFW_VISIBLE,!smoke);
-    auto w = glfwCreateWindow(960,600,"Fireworks | Framework",nullptr,nullptr);
+    glfwWindowHint(GLFW_SAMPLES,4);
+    auto w = glfwCreateWindow(scene::width,scene::height,"Fireworks | Framework",nullptr,nullptr);
     if (!w) throw std::runtime_error("OpenGL 3.3 Core context unavailable");
     glfwMakeContextCurrent(w);
     if (!gladLoadGL(glfwGetProcAddress) || !GLAD_GL_VERSION_3_3)
         throw std::runtime_error("GLAD initialization failed");
     glfwSwapInterval(1);
     Camera camera;
-    CameraMode mode = CameraMode::Orbit;
+    camera.reset();
     glfwSetWindowUserPointer(w,&camera);
     glfwSetScrollCallback(w,[](GLFWwindow* window,double,double dy) {
+        if (ImGui::GetCurrentContext() && ImGui::GetIO().WantCaptureMouse) return;
         static_cast<Camera*>(glfwGetWindowUserPointer(window))->zoom(float(dy));
     });
     ImGui::CreateContext();
@@ -46,73 +51,116 @@ int Application::run(bool smoke) {
     session.backend = ImGui_ImplGlfw_InitForOpenGL(w,true);
     session.renderer = ImGui_ImplOpenGL3_Init("#version 330 core");
     if (!session.backend || !session.renderer) throw std::runtime_error("ImGui initialization failed");
-    Shader shader;
-    shader.load("shaders/core/preview.vert","shaders/core/preview.frag");
-    GLuint vao;
-    glGenVertexArrays(1,&vao);
-    glEnable(GL_DEPTH_TEST);
+    DebugRenderer renderer;
+    DebugPanel panel;
+    Guides guides;
     Timer timer;
-    int x=0,y=0,width=960,height=600;
-    bool toggle=false;
+    if (smoke) renderer.reload();
+    int x=0,y=0,width=scene::width,height=scene::height;
     double mx=0,my=0;
     glfwGetCursorPos(w,&mx,&my);
+    int smokeFrame=0;
+    const bool capture=smoke && std::getenv("FW_CAPTURE");
     while (!glfwWindowShouldClose(w)) {
         glfwPollEvents();
-        float dt = std::min(.1f,timer.tick());
-        auto key = [w](int k) { return glfwGetKey(w,k)==GLFW_PRESS; };
-        if (key(GLFW_KEY_ESCAPE)) break;
-        if (key(GLFW_KEY_F11) && !toggle) {
+        int a,b;
+        glfwGetFramebufferSize(w,&a,&b);
+        if (!a || !b) {
+            glfwWaitEventsTimeout(.1);
+            timer.tick();
+            continue;
+        }
+        float elapsed=timer.tick(), dt=std::min(.1f,elapsed);
+        ImGui_ImplOpenGL3_NewFrame();
+        ImGui_ImplGlfw_NewFrame();
+        ImGui::NewFrame();
+        auto pressed=[](ImGuiKey key) {
+            return !ImGui::GetIO().WantCaptureKeyboard && ImGui::IsKeyPressed(key,false);
+        };
+        if (pressed(ImGuiKey_Escape)) glfwSetWindowShouldClose(w,1);
+        if (pressed(ImGuiKey_F1)) panel.visible=!panel.visible;
+        if (pressed(ImGuiKey_F2)) guides.visible=!guides.visible;
+        if (pressed(ImGuiKey_F5)) {
+            try {
+                renderer.reload();
+                panel.reloadStatus="Shaders reloaded";
+            } catch (const std::exception& e) {
+                panel.reloadStatus=e.what();
+                std::cerr << e.what() << '\n';
+                panel.visible=true;
+            }
+        }
+        if (pressed(ImGuiKey_1)) camera.setMode(CameraMode::Free);
+        if (pressed(ImGuiKey_2)) camera.setMode(CameraMode::Fixed);
+        if (pressed(ImGuiKey_3)) camera.setMode(CameraMode::Orbit);
+        if (pressed(ImGuiKey_R)) camera.reset();
+        if (pressed(ImGuiKey_F11)) {
             if (glfwGetWindowMonitor(w)) glfwSetWindowMonitor(w,nullptr,x,y,width,height,0);
             else {
                 glfwGetWindowPos(w,&x,&y);
                 glfwGetWindowSize(w,&width,&height);
-                auto monitor = glfwGetPrimaryMonitor();
-                auto video = glfwGetVideoMode(monitor);
+                auto monitor=glfwGetPrimaryMonitor();
+                auto video=glfwGetVideoMode(monitor);
                 glfwSetWindowMonitor(w,monitor,0,0,video->width,video->height,video->refreshRate);
             }
         }
-        toggle = key(GLFW_KEY_F11);
-        int a,b;
-        glfwGetFramebufferSize(w,&a,&b);
-        if (!a || !b) { glfwWaitEventsTimeout(.1); continue; }
-        ImGui_ImplOpenGL3_NewFrame();
-        ImGui_ImplGlfw_NewFrame();
-        ImGui::NewFrame();
-        ImGui::Begin("Camera",nullptr,ImGuiWindowFlags_AlwaysAutoResize);
-        ImGui::Text("%.0f FPS   |   F11 fullscreen",timer.fps());
-        if (ImGui::RadioButton("Orbit",mode==CameraMode::Orbit)) mode=CameraMode::Orbit;
-        if (ImGui::RadioButton("Fixed",mode==CameraMode::Fixed)) mode=CameraMode::Fixed;
-        if (ImGui::RadioButton("Free: WASD + right drag",mode==CameraMode::Free)) mode=CameraMode::Free;
-        ImGui::End();
-        camera.setMode(mode);
+        bool vsync=panel.vsync;
+        panel.draw(camera,timer,guides,a,b);
+        if (vsync!=panel.vsync) glfwSwapInterval(panel.vsync);
         double u,v;
         glfwGetCursorPos(w,&u,&v);
         if (!ImGui::GetIO().WantCaptureMouse && glfwGetMouseButton(w,GLFW_MOUSE_BUTTON_RIGHT))
             camera.rotate(float(u-mx)*.004f,float(my-v)*.004f);
         mx=u; my=v;
-        if (!ImGui::GetIO().WantCaptureKeyboard)
-            camera.move(glm::vec3(key('D')-key('A'),key('E')-key('Q'),key('W')-key('S'))*dt*4.f);
-        camera.update(dt);
-        auto view = camera.view(float(a)/b);
+        if (!ImGui::GetIO().WantCaptureKeyboard) {
+            auto key=[w](int k){ return glfwGetKey(w,k)==GLFW_PRESS; };
+            glm::vec3 d(key('D')-key('A'),key('E')-key('Q'),key('W')-key('S'));
+            if (glm::length(d)>0) camera.move(glm::normalize(d)*dt*camera.settings.speed*
+                (key(GLFW_KEY_LEFT_SHIFT)||key(GLFW_KEY_RIGHT_SHIFT)?3.f:1.f));
+        }
+        int steps=timer.advance(elapsed);
+        camera.update(camera.mode()==CameraMode::Orbit ? float(steps*Timer::step) : dt);
+        auto view=camera.view(float(a)/b);
         glViewport(0,0,a,b);
-        glClearColor(.02f,.035f,.08f,1);
-        glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
-        shader.bind();
-        shader.set("vp",view.projection*view.view);
-        glBindVertexArray(vao);
-        glDrawArrays(GL_TRIANGLES,0,12);
+        renderer.draw(view,guides);
+        panel.labels(view,guides);
+        std::vector<unsigned char> pixels;
+        if (smoke && (++smokeFrame<3 || (capture && timer.fps()==0))) {
+            if (smokeFrame<=2) {
+                camera.setMode(smokeFrame==1 ? CameraMode::Orbit : CameraMode::Fixed);
+                camera.update(1.f);
+            }
+            ImGui::Render();
+            ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+            glfwSwapBuffers(w);
+            continue;
+        }
         if (smoke) {
-            unsigned char pixel[4]{};
-            glReadPixels(a/2,b/2,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel);
-            if (pixel[0]+pixel[1]+pixel[2]<80) throw std::runtime_error("No geometry drawn");
+            pixels.resize(size_t(a)*b*4);
+            glReadPixels(0,0,a,b,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());
+            int amber=0,cyan=0;
+            for (size_t i=0;i<pixels.size();i+=4) {
+                amber+=pixels[i]>170 && pixels[i+1]>70 && pixels[i+2]<155;
+                cyan+=pixels[i+1]>180 && pixels[i+2]>180 && pixels[i]<120;
+            }
+            if (amber<100 || cyan<20) throw std::runtime_error("Missing scene guides");
         }
         ImGui::Render();
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
-        if (smoke && glGetError()!=GL_NO_ERROR) throw std::runtime_error("OpenGL error");
+        if (smoke) {
+            if (capture) {
+                glReadPixels(0,0,a,b,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());
+                std::ofstream file("preview.ppm",std::ios::binary);
+                file<<"P6\n"<<a<<' '<<b<<"\n255\n";
+                for (int row=b-1;row>=0;--row)
+                    for (int col=0;col<a;++col)
+                        file.write(reinterpret_cast<char*>(&pixels[4*(row*a+col)]),3);
+            }
+            if (glGetError()!=GL_NO_ERROR) throw std::runtime_error("OpenGL error");
+            break;
+        }
         glfwSwapBuffers(w);
-        if (smoke) break;
     }
-    glDeleteVertexArrays(1,&vao);
     return 0;
 }
 }

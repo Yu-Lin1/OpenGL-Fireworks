@@ -1,7 +1,7 @@
 #pragma once
 #include <cstdint>
 #include <vector>
-#include <glm/glm.hpp>
+#include "SceneConfig.h"
 
 namespace fw {
 // 右手系，Y 向上，湖面 y=0。长度用米，时间用秒，颜色用线性 RGB。
@@ -11,11 +11,11 @@ enum class ParticleKind { Rocket, Spark, Trail };
 
 struct FireworkConfig {
     FireworkType type = FireworkType::Sphere;
-    glm::vec3 origin{0.f};
+    glm::vec3 origin{scene::origin};
     glm::vec3 color{1.f, .45f, .08f};
     int count = 600;                // 主爆炸火花数
     float speed = 18.f;             // 爆炸扩散速度
-    float height = 40.f;            // 相对于 origin 的爆炸高度
+    float height = scene::burstHeight;            // 相对于 origin 的爆炸高度
     bool secondary = false;
 };
 

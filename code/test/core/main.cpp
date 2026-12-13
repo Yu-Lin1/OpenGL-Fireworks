@@ -1,17 +1,47 @@
 #include "Fireworks.h"
-#include <type_traits>
-using namespace fw;
+#include <cmath>
+#include <iostream>
+
+#define CHECK(expr) do { if (!(expr)) { std::cerr << #expr << '\n'; return 1; } } while (0)
 int main() {
+    using namespace fw;
+    Timer t;
+    CHECK(t.advance(1./240)==0);
+    CHECK(t.advance(1./240)==1);
+    t.reset();
+    for (int i=0;i<144;++i) t.advance(1./144);
+    CHECK(std::abs(t.time()-1)<1e-8);
+    t.setPaused(true);
+    CHECK(t.advance(.2)==0 && t.time()==1);
+    t.reset();
+    CHECK(t.time()==0 && t.paused());
+    t.setPaused(false);
+    t.setScale(3);
+    CHECK(t.advance(1)==60);
+    t.setScale(0);
+    CHECK(t.advance(.2)==6);
     Camera camera;
-    camera.setMode(CameraMode::Fixed);
-    auto start = camera.view(1).eye;
-    camera.update(1);
-    if (camera.view(1).eye != start) return 1;
+    camera.reset();
+    CHECK(camera.view(1).eye==scene::eye);
     camera.setMode(CameraMode::Orbit);
-    camera.update(1);
-    if (camera.view(1).eye == start) return 2;
+    CHECK(camera.view(1).eye==scene::eye);
+    camera.update(.35f);
+    CHECK(camera.view(1).eye.y>scene::eye.y && camera.view(1).eye.y<scene::orbitHeight);
+    camera.update(.35f);
+    auto pos=camera.view(1).eye;
+    CHECK(std::abs(std::hypot(pos.x,pos.z)-scene::orbitRadius)<.001f);
     camera.setMode(CameraMode::Free);
-    auto before = camera.view(1).eye;
-    camera.move({0,0,1});
-    return before == camera.view(1).eye;
+    CHECK(camera.view(1).eye==pos);
+    camera.move({0,-100,0});
+    CHECK(camera.view(1).eye.y>scene::lake);
+    camera.rotate(0,100);
+    camera.update(1);
+    CHECK(std::isfinite(camera.view(1).view[0][0]));
+    camera.zoom(500);
+    CHECK(camera.fov()==20);
+    camera.setMode(CameraMode::Fixed);
+    camera.update(1);
+    CHECK(camera.view(1).eye==scene::eye);
+    camera.reset();
+    CHECK(camera.fov()==scene::fov);
 }
