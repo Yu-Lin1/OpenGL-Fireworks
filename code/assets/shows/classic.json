@@ -1,0 +1,49 @@
+{
+  "cues": [
+    {
+      "time": 0,
+      "type": "sphere",
+      "origin": [
+        -14,
+        0,
+        0
+      ],
+      "color": [
+        0.2,
+        0.6,
+        1
+      ],
+      "secondary": false
+    },
+    {
+      "time": 1,
+      "type": "ring",
+      "origin": [
+        0,
+        0,
+        0
+      ],
+      "color": [
+        1,
+        0.5,
+        0.1
+      ],
+      "secondary": false
+    },
+    {
+      "time": 2,
+      "type": "willow",
+      "origin": [
+        14,
+        0,
+        0
+      ],
+      "color": [
+        1,
+        0.1,
+        0.4
+      ],
+      "secondary": false
+    }
+  ]
+}
