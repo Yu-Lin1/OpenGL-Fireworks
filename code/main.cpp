@@ -19,7 +19,7 @@ int main(int argc, char** argv) {
 #else
         auto dir = fs::absolute(argv[0]).parent_path();
 #endif
-        if (fs::exists(dir/"shaders/core/preview.vert")) fs::current_path(dir);
+        if (fs::exists(dir/"shaders/core/grid.vert")) fs::current_path(dir);
         return fw::Application().run(argc > 1 && std::string_view(argv[1]) == "--smoke");
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

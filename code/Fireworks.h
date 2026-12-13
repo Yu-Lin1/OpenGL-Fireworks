@@ -1,4 +1,7 @@
 #pragma once
+#include "core/SceneConfig.h"
+#include "core/DebugPanel.h"
+#include "core/DebugRenderer.h"
 #include "core/Application.h"
 #include "core/Camera.h"
 #include "core/CommonTypes.h"

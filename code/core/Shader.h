@@ -12,6 +12,7 @@ public:
     Shader& operator=(const Shader&) = delete;
 
     void load(const char* vertexPath, const char* fragmentPath);
+    void swap(Shader& other) noexcept { impl_.swap(other.impl_); }
     void bind() const;
     void set(const char* name, const glm::mat4& value) const;
     void set(const char* name, const glm::vec3& value) const;

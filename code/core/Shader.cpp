@@ -2,12 +2,19 @@
 #include <glad/gl.h>
 #include <glm/gtc/type_ptr.hpp>
 #include <fstream>
+#include <unordered_map>
 #include <sstream>
 #include <stdexcept>
 
 namespace fw {
 struct Shader::Impl {
     GLuint program = 0;
+    std::unordered_map<std::string,GLint> locations;
+    GLint location(const char* key) {
+        auto [it, added]=locations.try_emplace(key,-1);
+        if (added) it->second=glGetUniformLocation(program,key);
+        return it->second;
+    }
     ~Impl() { if (program) glDeleteProgram(program); }
 };
 Shader::Shader() : impl_(std::make_unique<Impl>()) {}
@@ -51,10 +58,10 @@ void Shader::load(const char* vertex, const char* fragment) {
 unsigned Shader::id() const { return impl_->program; }
 void Shader::bind() const { glUseProgram(id()); }
 void Shader::set(const char* key, const glm::mat4& v) const {
-    glUniformMatrix4fv(glGetUniformLocation(id(),key),1,GL_FALSE,glm::value_ptr(v));
+    glUniformMatrix4fv(impl_->location(key),1,GL_FALSE,glm::value_ptr(v));
 }
 void Shader::set(const char* key, const glm::vec3& v) const {
-    glUniform3fv(glGetUniformLocation(id(),key),1,glm::value_ptr(v));
+    glUniform3fv(impl_->location(key),1,glm::value_ptr(v));
 }
-void Shader::set(const char* key, float v) const { glUniform1f(glGetUniformLocation(id(),key),v); }
+void Shader::set(const char* key, float v) const { glUniform1f(impl_->location(key),v); }
 }
