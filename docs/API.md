@@ -1,40 +1,48 @@
-# 六人接口约定
+# 六人开发约定
 
-公共命名空间为 `fw`。统一入口为 [Fireworks.h](../code/include/Fireworks.h)，模块实现优先包含各自的头文件。接口变更请同步修改调用示例并运行 check_api。
+命名空间为 fw，公共类型由成员一维护。旧版 include/common/Types.h 已迁移至 [core/CommonTypes.h](../code/core/CommonTypes.h)。请勿在多个模块重新定义 Particle 或事件结构。
 
-| 成员 | 头文件目录 | 实现边界 |
+| 成员 | 源码目录 | 负责的接口与协作边界 |
 |---|---|---|
-| 一 | [core](../code/include/core) | Application 管理窗口、上下文、输入分发和时钟。Camera 提供普通和镜像视图。Shader 管理程序对象。 |
-| 二 | [particle](../code/include/particle) | ParticleSystem 管理升空、积分、爆炸、回收和批量绘制。 |
-| 三 | [effects](../code/include/effects) | makePattern 按种子生成五种形状。applyEffects 修改外观并生成拖尾。 |
-| 四 | [scene](../code/include/scene) | Scene 管理天空、地面、Blinn-Phong 和点光源。Water 负责水面几何、波纹和采样。 |
-| 五 | [rendering](../code/include/rendering) | PostProcessing 管理反射及 HDR 帧缓冲、高亮提取、高斯模糊、Bloom、色调映射和 Gamma。 |
-| 六 | [interaction](../code/include/interaction) | UIManager 汇总面板和快捷键。ShowController 产生自动发射请求。AudioManager 控制发射、爆炸和音乐。 |
+| 一 | [core](../code/core) | Application 管理窗口和上下文，Timer 计时，Camera 提供自由、固定和环绕视图，Shader 提供加载和 uniform 更新。 |
+| 二 | [particle](../code/particle) | ParticleSystem 接受发射请求，负责积分、回收、批量渲染和事件分发。 |
+| 三 | [effects](../code/effects) | makePattern 产生初始火花，applyEffects 管理颜色、闪烁与拖尾，secondaryBurst 生成后续火花。维护 assets/shows。 |
+| 四 | [scene](../code/scene) | Scene 管理天空、地面、山体和动态光源，Water 负责水面材质、波纹和采样。 |
+| 五 | [rendering](../code/rendering) | mirrorView 生成反射视图，PostProcessing 管理 FBO、HDR、Bloom、色调映射和反射纹理。 |
+| 六 | [interaction](../code/interaction) | GUI、Input、Audio、FireworkShow 负责控件、音量、静音、表演选择和播放时钟。 |
 
-## 数据与时序
+## 框架接入
 
-1. 使用右手系，Y 轴向上，初始相机朝 −Z，湖面 y=0。矩阵按 projection × view × model 相乘。角度用弧度。UI 将 sRGB 色值转换为线性 RGB。只有最终输出做 Gamma 校正。
-2. 窗口使用 GLFW 和 OpenGL 3.3 Core。上下文就绪后创建渲染对象，初始化 UI，按帧缓冲像素尺寸调用 resize。窗口最小化时跳过零尺寸渲染。退出前先销毁所有 GPU 对象，再销毁上下文。
-3. 每帧先轮询输入。UI 消费控件输入时屏蔽对应的相机操作和场景点击，避免点击按钮发射两次。暂停冻结模拟、音效和表演时钟，仍绘制面板。重置保留当前设置并清空模拟。
-4. 发射参数按值保存，count、speed 和 height 均须为正。speed 表示爆炸扩散速度，升空初速度由成员二按高度决定。成员二在爆炸时调用 makePattern，按秒积分重力和阻力，更新 age，达到 lifetime 时回收。每步只对存活火花调用 applyEffects，遍历结束再合并拖尾。二次爆炸禁止递归。
-5. 每次 update 返回本步新爆炸。成员一将同一批事件分给场景和音频。成员四在事件位置创建同色光源，随时间衰减并移除。若一帧有多个物理子步，每步都要分发事件。
-6. 反射通道使用镜像相机，裁掉水下部分，跳过水面自身。主通道依次绘制天空和地面、水面、透明粒子。粒子开启深度测试，关闭深度写入并在绘制后恢复状态。draw 不推进时间。present 输出到默认帧缓冲，最后绘制 UI 并交换缓冲。
+[SceneConfig.h](../code/core/SceneConfig.h) 集中定义 1280×720 窗口、55° 视野、湖面、重力大小和默认镜头。默认高度 40 m，线框球半径 15 m 仅供尺度参考。Camera::rotate 接收弧度，CameraSettings::rate 使用弧度每秒。
 
-## 所有权与实现方式
+固定机位由 Camera::preset(Shot) 控制。Camera::play(false) 启动内置七机位闭合路线，始终朝向场景目标。recordKey() 记录当前位置、偏航角、俯仰角和视野。至少两帧后 play(true) 用 Catmull-Rom 样条循环插值，朝向跨越正负 π 时先展开相邻角度。每段占用相同时长，空间速度随关键帧间距而变。电影和环绕模式使用模拟时间，其余镜头用实际帧间隔。接入正式面板时由同一个 ImGui 上下文管理字体图集。
 
-各模块由 Application 持有。lights() 返回的引用只读，下一次 update 或 reset 前有效。反射纹理由 PostProcessing 持有，Water 仅在本帧使用，纹理为 0 时采用基础水色。Shader::id() 同样为借用句柄。初始化失败时抛出带资源路径和原因的 std::runtime_error，由 Application 统一处理。
+每帧调用 Timer::tick() 获取实际秒数，再调用一次 advance(dt) 得到本帧固定步数 n。用 Timer::step（1/120 秒）作为各子步 dt。advance 已计入 n 步，从 time() - n * step 开始，每步递增 step 并分发事件。单帧最多补算 0.25 秒的实际时间，暂停不积压时间。正式接入时仅保留一个时钟来源，避免再给表演系统乘一次倍速。DebugPanel::draw 的末参数 DebugStats 接收存活粒子数与活跃烟花数。
 
-类成员数据放在各自 .cpp 的 Impl 中，析构函数必须在 Impl 定义之后实现。以 Camera 为例：
+## 坐标与事件
 
-```cpp
-#include "core/Camera.h"
-namespace fw {
-struct Camera::Impl {
-    glm::vec3 eye{0.f, 4.f, 60.f};
-};
-Camera::Camera() : impl_(std::make_unique<Impl>()) {}
-Camera::~Camera() = default;
-}
-```
+采用右手坐标，Y 向上，初始朝 −Z，湖面 y=0。长度用米，时间用秒，角度用弧度。颜色用线性 RGB。矩阵顺序为 projection × view × model。
 
-[帧调用示例](../code/tests/frame.cpp) 展示接口连接方式。实际主循环还需处理窗口事件、相机移动和交换缓冲。
+成员二在接受发射时返回 LaunchEvent，在每次物理步结束后返回该步产生的 ExplosionEvent。二者均含世界位置、颜色、类型、强度、影响半径和模拟时间。一次事件只处理一次，渲染通道不重复产生事件。成员四用 lightFrom 建立点光源并衰减，成员六使用事件触发声音。
+
+成员二负责积分和寿命，成员三只更新外观并将拖尾写进独立列表，避免遍历中扩容。二次火花默认清除 secondary，层数策略由成员三与成员二协定。参考[一帧的接口调用](../code/test/frame.cpp)，此文件仅作编译验证。
+
+## 表演文件
+
+[经典](../code/assets/shows/classic.json)、[浪漫](../code/assets/shows/romantic.json)、[终章](../code/assets/shows/finale.json) 为联调样例。根对象 cues 为非空数组。每条包含以下字段。
+
+| 字段 | 约定 |
+|---|---|
+| time | 从表演开始计时，非负且按时间升序排列，相同时间表示齐射 |
+| type | sphere、ring、heart、willow、spiral |
+| origin、color | 三维位置数组、线性 RGB 数组 |
+| count、speed、height | 可选正数，依次表示主火花数量、扩散速度和相对爆炸高度，数量用整数 |
+| secondary | 可选布尔值，默认 false |
+
+选择表演后调用 load，切换时重新加载。update(dt) 只返回本次到期请求，跳帧也会补齐。暂停时停止调用 update，继续后传入当前帧增量。reset 将播放位置归零。自动模式关闭时保持当前位置。
+
+## 渲染与资源
+
+窗口尺寸变化后按帧缓冲像素尺寸调用 resize，最小化时跳过绘制。反射通道先绘制天空、地面与粒子，跳过水面，裁剪水下部分。镜像矩阵会翻转绕序，启用背面剔除时须相应调整并恢复。ReflectionMap 的矩阵将世界坐标变换至裁剪空间，透视除法后将 xy 从 [−1,1] 映射至 [0,1]。纹理由成员五持有，成员四仅在本帧借用，句柄 0 表示关闭。
+
+主通道依次绘制天空地面、水面和粒子。present 读取 hdr、bloom、bloomStrength、exposure、gamma，最后再画 UI。GPU 对象须在窗口上下文销毁前释放。带 Impl 的类在 .cpp 定义内部结构后再定义析构函数。预览中的 ImGui 由 Application 初始化，接入 GUI 时将其生命周期统一交给一个模块管理。

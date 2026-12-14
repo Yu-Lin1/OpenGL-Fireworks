@@ -1,0 +1,49 @@
+{
+  "cues": [
+    {
+      "time": 0,
+      "type": "heart",
+      "origin": [
+        -14,
+        0,
+        0
+      ],
+      "color": [
+        1,
+        0.12,
+        0.42
+      ],
+      "secondary": false
+    },
+    {
+      "time": 1,
+      "type": "heart",
+      "origin": [
+        0,
+        0,
+        0
+      ],
+      "color": [
+        1,
+        0.12,
+        0.42
+      ],
+      "secondary": false
+    },
+    {
+      "time": 2,
+      "type": "spiral",
+      "origin": [
+        14,
+        0,
+        0
+      ],
+      "color": [
+        1,
+        0.12,
+        0.42
+      ],
+      "secondary": false
+    }
+  ]
+}
