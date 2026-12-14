@@ -8,7 +8,7 @@
 
 namespace fw {
 namespace {
-constexpr int kBloomPasses = 4;   // 半分辨率链上四次双向高斯，覆盖约 30 像素光晕
+constexpr int kBloomPasses = 5;   // 半分辨率链上五次递进式双向高斯，光晕可覆盖数十像素
 
 bool contextAlive() {
     return glfwGetCurrentContext() != nullptr;
@@ -61,32 +61,76 @@ unsigned int linkFramebuffer(unsigned int colorTexture, unsigned int colorBuffer
     }
     return fbo;
 }
+
+// 通道进出时保存并回滚调用方的绘制状态，避免通道切换污染后续绘制。
+struct SavedState {
+    GLboolean depthTest = GL_TRUE, depthMask = GL_TRUE, blend = GL_FALSE, cull = GL_FALSE,
+              clipDistance = GL_FALSE;
+    GLint viewport[4]{}, frontFace = GL_CCW, activeTexture = GL_TEXTURE0, program = 0;
+    GLfloat clearColor[4]{}, clearDepth = 1.f;
+};
+
+void saveState(SavedState& state) {
+    state.depthTest = glIsEnabled(GL_DEPTH_TEST);
+    glGetBooleanv(GL_DEPTH_WRITEMASK, &state.depthMask);
+    state.blend = glIsEnabled(GL_BLEND);
+    state.cull = glIsEnabled(GL_CULL_FACE);
+    state.clipDistance = glIsEnabled(GL_CLIP_DISTANCE0);
+    glGetIntegerv(GL_VIEWPORT, state.viewport);
+    glGetIntegerv(GL_FRONT_FACE, &state.frontFace);
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &state.activeTexture);
+    glGetIntegerv(GL_CURRENT_PROGRAM, &state.program);
+    glGetFloatv(GL_COLOR_CLEAR_VALUE, state.clearColor);
+    glGetFloatv(GL_DEPTH_CLEAR_VALUE, &state.clearDepth);
+}
+
+void restoreState(const SavedState& state) {
+    glViewport(state.viewport[0], state.viewport[1], state.viewport[2], state.viewport[3]);
+    glFrontFace(state.frontFace);
+    glClearColor(state.clearColor[0], state.clearColor[1], state.clearColor[2],
+                 state.clearColor[3]);
+    glClearDepth(state.clearDepth);
+    glActiveTexture(state.activeTexture);
+    glUseProgram(state.program);
+    glDepthMask(state.depthMask);
+    if (state.depthTest) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST);
+    if (state.blend) glEnable(GL_BLEND); else glDisable(GL_BLEND);
+    if (state.cull) glEnable(GL_CULL_FACE); else glDisable(GL_CULL_FACE);
+    if (state.clipDistance) glEnable(GL_CLIP_DISTANCE0); else glDisable(GL_CLIP_DISTANCE0);
+}
 } // namespace
 
 struct PostProcessing::Impl {
     int width = 0, height = 0, reflectWidth = 0, reflectHeight = 0, samples = 0;
     unsigned int reflectionFbo = 0, reflectionColor = 0, reflectionDepth = 0;
-    unsigned int hdrFbo = 0, hdrColor = 0, hdrDepth = 0;   // 多重采样时是 renderbuffer
+    // 多重采样时颜色附件是 renderbuffer，回落到单采样时是纹理，两类句柄分开保存与释放。
+    unsigned int hdrFbo = 0, hdrColorTexture = 0, hdrColorBuffer = 0, hdrDepth = 0;
     unsigned int resolveFbo = 0, resolveColor = 0;
-    bool reflectionActive = false, flipFrontFace = false, clipWater = true;
+    bool reflectionActive = false, clipWater = true;
+    SavedState reflectionState{}, frameState{};
 
     void destroy() {
         if (!contextAlive()) {
             reflectionFbo = hdrFbo = resolveFbo = 0;
+            reflectionColor = hdrColorTexture = resolveColor = 0;
+            reflectionDepth = hdrColorBuffer = hdrDepth = 0;
             width = height = 0;
+            reflectionActive = false;
             return;
         }
         glDeleteFramebuffers(1, &reflectionFbo);
         glDeleteTextures(1, &reflectionColor);
         glDeleteRenderbuffers(1, &reflectionDepth);
         glDeleteFramebuffers(1, &hdrFbo);
-        glDeleteRenderbuffers(1, &hdrColor);
+        if (hdrColorTexture) glDeleteTextures(1, &hdrColorTexture);
+        if (hdrColorBuffer) glDeleteRenderbuffers(1, &hdrColorBuffer);
         glDeleteRenderbuffers(1, &hdrDepth);
         glDeleteFramebuffers(1, &resolveFbo);
         glDeleteTextures(1, &resolveColor);
         reflectionFbo = reflectionColor = reflectionDepth = 0;
-        hdrFbo = hdrColor = hdrDepth = resolveFbo = resolveColor = 0;
+        hdrFbo = hdrColorTexture = hdrColorBuffer = hdrDepth = resolveFbo = resolveColor = 0;
         width = height = 0;
+        reflectionActive = false;
     }
 
     bool ready() const { return hdrFbo != 0 && resolveColor != 0; }
@@ -104,14 +148,14 @@ struct PostProcessing::Impl {
         resolveFbo = linkFramebuffer(resolveColor, 0, 0, "rendering/resolve");
 
         if (samples > 1) {
-            makeColorBuffer(hdrColor, width, height, samples);
+            makeColorBuffer(hdrColorBuffer, width, height, samples);
             makeDepth(hdrDepth, width, height, samples);
-            hdrFbo = linkFramebuffer(0, hdrColor, hdrDepth, "rendering/hdr");
+            hdrFbo = linkFramebuffer(0, hdrColorBuffer, hdrDepth, "rendering/hdr");
         } else {
             samples = 0;
-            makeTexture(hdrColor, width, height);
+            makeTexture(hdrColorTexture, width, height);
             makeDepth(hdrDepth, width, height, 0);
-            hdrFbo = linkFramebuffer(hdrColor, 0, hdrDepth, "rendering/hdr");
+            hdrFbo = linkFramebuffer(hdrColorTexture, 0, hdrDepth, "rendering/hdr");
         }
 
         makeTexture(reflectionColor, reflectWidth, reflectHeight);
@@ -156,6 +200,7 @@ void PostProcessing::beginReflection() {
         if (viewport[2] > 0 && viewport[3] > 0) resize(viewport[2], viewport[3]);
         if (!s.ready()) return;
     }
+    saveState(s.reflectionState);
     glBindFramebuffer(GL_FRAMEBUFFER, s.reflectionFbo);
     glViewport(0, 0, s.reflectWidth, s.reflectHeight);
     glDisable(GL_FRAMEBUFFER_SRGB);
@@ -165,8 +210,8 @@ void PostProcessing::beginReflection() {
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LESS);
-    s.flipFrontFace = glIsEnabled(GL_CULL_FACE) == GL_TRUE;
-    if (s.flipFrontFace) glFrontFace(GL_CW);    // 镜像矩阵翻转绕序
+    // 镜像矩阵翻转绕序：开启背面剔除时临时改为顺时针正面。
+    if (glIsEnabled(GL_CULL_FACE)) glFrontFace(GL_CW);
     if (s.clipWater) glEnable(GL_CLIP_DISTANCE0);
     s.reflectionActive = true;
 }
@@ -176,10 +221,8 @@ ReflectionMap PostProcessing::endReflection(const View& mirrored) {
     ReflectionMap map{};
     if (!s.reflectionActive) return map;
     s.reflectionActive = false;
-    if (s.clipWater) glDisable(GL_CLIP_DISTANCE0);
-    if (s.flipFrontFace) glFrontFace(GL_CCW);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    glViewport(0, 0, s.width, s.height);
+    restoreState(s.reflectionState);
     map.texture = s.reflectionColor;
     map.viewProjection = mirrored.projection * mirrored.view;
     return map;
@@ -193,6 +236,7 @@ void PostProcessing::beginHDR() {
         if (viewport[2] > 0 && viewport[3] > 0) resize(viewport[2], viewport[3]);
     }
     if (!s.ready()) return;      // 没有可用目标时让调用方直接画到默认帧缓冲
+    saveState(s.frameState);
     glBindFramebuffer(GL_FRAMEBUFFER, s.hdrFbo);
     glViewport(0, 0, s.width, s.height);
     glDisable(GL_FRAMEBUFFER_SRGB);
@@ -224,9 +268,8 @@ void PostProcessing::present(const RenderSettings& settings) {
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glViewport(0, 0, s.width, s.height);
     glDisable(GL_FRAMEBUFFER_SRGB);
-    glDisable(GL_DEPTH_TEST);
-    glDisable(GL_CULL_FACE);
     detail::toneMap(s.resolveColor, glow, settings);
-    glDepthMask(GL_TRUE);
+    restoreState(s.frameState);      // 交还调用方进入 beginHDR 前的绘制状态
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }
 } // namespace fw

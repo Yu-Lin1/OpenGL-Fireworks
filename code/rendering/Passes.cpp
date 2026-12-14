@@ -147,10 +147,12 @@ unsigned int blurHighlights(unsigned int hdrTexture, int passes) {
     r.blur.bind();
     glUniform1i(r.imageLocation, 0);
     for (int i = 0; i < passes; ++i) {
+        // 逐轮放大步长（递进式模糊），用同样次数的高斯得到更宽更柔的光晕。
+        const float step = std::pow(1.5f, float(i));
         glBindFramebuffer(GL_FRAMEBUFFER, r.fbo[1]);
         glViewport(0, 0, w, h);
         glBindTexture(GL_TEXTURE_2D, r.texture[0]);
-        glUniform1f(r.dxLocation, 1.f / float(w));
+        glUniform1f(r.dxLocation, step / float(w));
         glUniform1f(r.dyLocation, 0.f);
         r.draw();
 
@@ -158,13 +160,14 @@ unsigned int blurHighlights(unsigned int hdrTexture, int passes) {
         glViewport(0, 0, w, h);
         glBindTexture(GL_TEXTURE_2D, r.texture[1]);
         glUniform1f(r.dxLocation, 0.f);
-        glUniform1f(r.dyLocation, 1.f / float(h));
+        glUniform1f(r.dyLocation, step / float(h));
         r.draw();
     }
 
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glBindTexture(GL_TEXTURE_2D, 0);
     glUseProgram(0);
+    glActiveTexture(GL_TEXTURE0);      // 把活动纹理单元交还给调用方
     return r.texture[0];
 }
 
@@ -182,8 +185,9 @@ void toneMap(unsigned int scene, unsigned int glow, const RenderSettings& settin
     glUniform1i(r.hasGlowLocation, glow ? 1 : 0);
     glUniform1i(r.hdrLocation, settings.hdr ? 1 : 0);
     glUniform1f(r.exposureLocation, std::clamp(settings.exposure, .01f, 100.f));
-    glUniform1f(r.gammaLocation, std::clamp(settings.gamma, 1.f, 4.f));
-    glUniform1f(r.strengthLocation, std::max(0.f, settings.bloomStrength));
+    // gamma 大于 1 变暗、小于 1 变亮，两端都留出面板可调范围；辉光强度设上界防过曝。
+    glUniform1f(r.gammaLocation, std::clamp(settings.gamma, .5f, 4.f));
+    glUniform1f(r.strengthLocation, std::clamp(settings.bloomStrength, 0.f, 8.f));
     r.draw();
     glActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_2D, 0);
