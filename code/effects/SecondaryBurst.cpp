@@ -7,8 +7,8 @@ namespace fw {
         config.type = event.type;
         config.origin = event.position;
         config.color = event.color;
-        config.count = static_cast<int>(event.intensity * 600.f);
-        config.speed = 18.f * event.intensity;
+        config.count = static_cast<int>(event.intensity * 10.f);
+        config.speed = event.radius * 0.2f;
         config.height = 0.f;
         config.secondary = false;
 

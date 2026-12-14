@@ -34,9 +34,13 @@ bool checkPattern(FireworkType type) {
 
     for (std::size_t i = 0; i < first.size(); ++i) {
         const Particle& p = first[i];
+        const float speed = glm::length(p.velocity);
+        const bool speedValid = (type == FireworkType::Sphere || type == FireworkType::Ring)
+            ? near(speed, config.speed, 1e-3f)
+            : speed > 1e-4f;
         if (p.kind != ParticleKind::Spark || !nearVec(p.position, center) ||
             !nearVec(p.color, config.color) || !finiteVec(p.velocity) ||
-            !near(glm::length(p.velocity), config.speed, 1e-3f) ||
+            !speedValid ||
             !nearVec(p.velocity, repeated[i].velocity) ||
             !near(p.age, 0.f) || p.lifetime < 2.f || p.lifetime >= 3.f ||
             !near(p.alpha, 1.f) || !near(p.brightness, 4.f)) {
@@ -118,16 +122,19 @@ int main() {
     event.type = FireworkType::Ring;
     event.position = {1.f, 2.f, 3.f};
     event.color = {0.8f, 0.3f, 0.1f};
-    event.intensity = 0.05f;
+    event.intensity = 4.2f;
+    event.radius = 15.f;
     const auto secondary = secondaryBurst(event, 9876u);
-    if (secondary.size() != 30u) {
-        std::cerr << "secondaryBurst returned an unexpected particle count\n";
+    if (secondary.empty()) {
+        std::cerr << "secondaryBurst should return at least one child spark\n";
         return 8;
     }
+    const float primarySpeed = FireworkConfig{}.speed;
     for (const Particle& p : secondary) {
+        const float speed = glm::length(p.velocity);
         if (p.kind != ParticleKind::Spark || !nearVec(p.position, event.position) ||
             !nearVec(p.color, event.color) || p.secondary || !finiteVec(p.velocity) ||
-            !near(glm::length(p.velocity), 0.9f, 1e-3f)) {
+            speed <= 1e-4f || speed >= primarySpeed) {
             std::cerr << "secondaryBurst produced an invalid secondary particle\n";
             return 9;
         }

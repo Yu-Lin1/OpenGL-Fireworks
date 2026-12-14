@@ -12,7 +12,7 @@ double random01(std::mt19937& rng) {
 } // namespace
 
 //fxy：根据不同的烟花类型，计算火花的速度向量，考虑世界坐标系下的 up 和 right 方向，返回速度向量
-glm::vec3 getv(const FireworkConfig& config, glm::vec3 dir, glm::vec3 up, glm::vec3 right) {
+glm::vec3 getv(const FireworkConfig& config, glm::vec3 dir, glm::vec3 up, glm::vec3 right, std::mt19937& rng) {
     glm::vec3 front = glm::normalize(glm::cross(up, right));
     glm::mat3 rot{right, up, front};
 
@@ -22,7 +22,7 @@ glm::vec3 getv(const FireworkConfig& config, glm::vec3 dir, glm::vec3 up, glm::v
         res = dir;
     }
     if(config.type == FireworkType::Ring) {
-        dir.y = std::clamp(dir.y, -0.2f, 0.2f);
+        dir.y = (random01(rng) - 0.5f) * 0.02f;
         res = glm::normalize(dir);
     }
     if(config.type == FireworkType::Heart) {
@@ -34,13 +34,13 @@ glm::vec3 getv(const FireworkConfig& config, glm::vec3 dir, glm::vec3 up, glm::v
         const float heartX = 16.f * s * s * s;
         const float heartY = 13.f * c - 5.f * std::cos(2.f * theta)
                            - 2.f * std::cos(3.f * theta) - std::cos(4.f * theta);
-        const glm::vec3 heart(heartX / 17.f, heartY / 17.f, 0.28f * dir.z);
-        res = glm::normalize(heart);
+        const glm::vec3 heart(heartX / 17.f, heartY / 17.f, 0.05f * dir.z);
+        res = heart;
     }
     if(config.type == FireworkType::Willow) {
         // Flatten and bias the burst slightly downward; gravity makes it droop.
         const glm::vec3 willow(dir.x, 0.55f * dir.y - 0.18f, dir.z);
-        res = glm::normalize(willow);
+        res = willow;
     }
     if(config.type == FireworkType::Spiral) {
         // A four-turn vortex in the local XZ plane, with a small vertical wobble.
@@ -51,7 +51,7 @@ glm::vec3 getv(const FireworkConfig& config, glm::vec3 dir, glm::vec3 up, glm::v
         const float vertical = 0.05f * dir.x;
         const glm::vec3 spiral(radius * std::cos(theta), vertical,
                                radius * std::sin(theta));
-        res = glm::normalize(spiral);
+        res = spiral;
     }
 
     return (rot * res) * config.speed;
@@ -64,7 +64,7 @@ glm::vec3 getv(const FireworkConfig& config, glm::vec3 dir, glm::vec3 up, glm::v
 std::vector<Particle> makePattern(const FireworkConfig& config, glm::vec3 center, std::uint32_t seed){
     std::mt19937 rng(seed);
 
-    glm::vec3 up = {0.2f * (random01(rng) - 0.5f), 0.0f, 0.2f * (random01(rng) - 0.5f)};
+    glm::vec3 up = {(random01(rng) - 0.5f), 0.0f, (random01(rng) - 0.5f)};
     double x = 3.1415926f * random01(rng);
     glm::vec3 right = {std::cos(x), 0.0f, std::sin(x)};
 
@@ -80,8 +80,8 @@ std::vector<Particle> makePattern(const FireworkConfig& config, glm::vec3 center
         Particle spark;
         spark.kind = ParticleKind::Spark;
         spark.position = center;
-        spark.velocity = getv(config, dir, up, right);
-        spark.acceleration = {0.f, -9.8f, 0.f};
+        spark.velocity = getv(config, dir, up, right, rng);
+        spark.acceleration = {0.f, 0.f, 0.f};
         spark.color = config.color;
         spark.age = 0.f;
         spark.lifetime = 2.f + 1.f * random01(rng);
@@ -89,6 +89,7 @@ std::vector<Particle> makePattern(const FireworkConfig& config, glm::vec3 center
         spark.alpha = 1.f;
         spark.brightness = 4.f;
         spark.drag = .3f;
+        spark.secondary = config.secondary && (i % std::max(1, config.count / 8) == 0) && (i / std::max(1, config.count / 8) < 8);
         sparks.push_back(spark);
     }
 
