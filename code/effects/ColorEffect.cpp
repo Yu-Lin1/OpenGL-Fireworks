@@ -3,11 +3,12 @@
 #include "ColorEffect.h"
 
 namespace fw {
+    //fxy：我在这个函数中修改透明度、亮度和RGB。但因为只有当前值，实现效果与帧数相关
 void updateColor(Particle& spark, const RenderSettings& settings) {
         spark.alpha = (spark.lifetime - spark.age) / spark.lifetime;
         spark.alpha = std::clamp(spark.alpha, 0.f, 1.f);
         if(settings.twinkle){
-            spark.brightness *= 1.0f + std::sin(10.f * spark.age);
+            spark.brightness += 3.0f * std::sin(10.f * spark.age) * 0.1f;
         }
 
         if(settings.gradient){
