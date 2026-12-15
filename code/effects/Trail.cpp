@@ -10,14 +10,14 @@ void emitTrail(Particle& spark, float dt, std::vector<Particle>& output) {
         }
 
         auto curPos =spark.position;
-        auto nextPos = spark.position + spark.velocity * dt;
+        auto nextPos = spark.position - spark.velocity * dt;
 
         float t;
         
-        for(t = std::floor(spark.age * 10.f) * 0.1f + 0.1f; t <= spark.age + dt; t += 0.1f){
+        for(t = std::floor(spark.age * 10.f) * 0.1f + 0.1000001f; t <= spark.age + dt; t += 0.1f){
             Particle trail;
             trail.kind = ParticleKind::Trail;
-            trail.position = curPos + (nextPos - curPos) * ((t - std::floor(spark.age * 10.f) * 0.1f + 0.1f) / (spark.age + dt));
+            trail.position = curPos + (nextPos - curPos) * ((t - std::floor(spark.age * 10.f) * 0.1f + 0.1f) / (spark.age + dt - std::floor(spark.age * 10.f) * 0.1f + 0.1f));
             trail.velocity = glm::vec3(0.f);
             trail.acceleration = glm::vec3(0.f);
             trail.color = spark.color;
