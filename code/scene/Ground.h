@@ -1,5 +1,15 @@
 #pragma once
-#include "core/CommonTypes.h"
-namespace fw {
-void drawGround(const View& view, const Lights& lights);
-}
+#include "SceneMesh.h"
+#include "core/Shader.h"
+
+namespace fw::scene {
+class Ground {
+public:
+    Ground();
+    void draw(const View& view, const Lights& lights) const;
+
+private:
+    Shader shader_;
+    Mesh terrain_;
+};
+} // namespace fw::scene
