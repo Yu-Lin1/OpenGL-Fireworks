@@ -414,12 +414,65 @@ int testMultiFireworkStress() {
     return 0;
 }
 
+// 测试 6：验证发射入口 launch() 严格受 65536 总预算限制及满额处理策略
+int testLaunchBudgetCap() {
+    // 场景 A：纯火箭塞满 65536 上限后，再发射必须被拒绝且返回 intensity=0
+    {
+        ParticleSystem ps;
+        FireworkConfig cfg{};
+        cfg.height = 40.f;
+        cfg.count = 10;
+
+        for (std::size_t i = 0; i < 65536; ++i) {
+            const LaunchEvent ev = ps.launch(cfg, 0.0);
+            CHECK(ev.intensity > 0.f);
+        }
+        CHECK(ps.particleCount() == 65536);
+
+        for (int extra = 0; extra < 16; ++extra) {
+            const LaunchEvent rejected = ps.launch(cfg, 0.0);
+            CHECK(ps.particleCount() == 65536);
+            CHECK(rejected.intensity == 0.f);
+            CHECK(rejected.radius == 0.f);
+        }
+    }
+
+    // 场景 B：爆炸与拖尾占满 65536 上限时，新发射应优先回收旧拖尾并成功发射（仍 <= 65536）
+    {
+        ParticleSystem ps;
+        RenderSettings rs{};
+        rs.trails = true;
+        const float dt = static_cast<float>(Timer::step);
+
+        FireworkConfig cfg{};
+        cfg.height = 10.f;
+        cfg.count = 500;
+        cfg.secondary = false;
+        for (int i = 0; i < 120; ++i) {
+            ps.launch(cfg, 0.0);
+        }
+
+        double t = 0.0;
+        for (int step = 0; step < 400 && ps.particleCount() < 65536; ++step) {
+            t += dt;
+            (void)ps.update(dt, t, rs);
+        }
+        CHECK(ps.particleCount() == 65536);
+
+        const LaunchEvent ev = ps.launch(cfg, t);
+        CHECK(ev.intensity > 0.f);
+        CHECK(ps.particleCount() == 65536);
+    }
+    return 0;
+}
+
 int runUnitTests() {
     if (int rc = testValidation()) return rc;
     if (int rc = testAscentAndPrimaryBurst()) return rc;
     if (int rc = testGravityDragAndTrails()) return rc;
     if (int rc = testSecondaryBurstNoRecursion()) return rc;
     if (int rc = testMultiFireworkStress()) return rc;
+    if (int rc = testLaunchBudgetCap()) return rc;
     std::cout << "[PASS] All particle system unit tests passed.\n";
     return 0;
 }

@@ -128,6 +128,25 @@ struct ParticleSystem::Impl {
             newTrails.push_back(trail);
         }
     }
+
+        // 为新发射的礼花弹预留 1 个名额：未满直接放行；满额时优先回收 1 颗拖尾粒子
+    bool tryMakeRoomForRocket() {
+        while (rockets.size() + particles.size() >= detail::kMaxParticles) {
+            bool reclaimedTrail = false;
+            for (std::size_t i = 0; i < particles.size(); ++i) {
+                if (particles[i].kind == ParticleKind::Trail) {
+                    particles[i] = particles.back();
+                    particles.pop_back();
+                    reclaimedTrail = true;
+                    break;
+                }
+            }
+            if (!reclaimedTrail) {
+                return false;
+            }
+        }
+        return true;
+    }
 };
 
 ParticleSystem::ParticleSystem() : impl_(std::make_unique<Impl>()) {}
@@ -137,6 +156,20 @@ LaunchEvent ParticleSystem::launch(const FireworkConfig& config, double time) {
     if (!std::isfinite(time)) {
         throw std::invalid_argument("Launch time must be finite");
     }
+    detail::validateConfig(config);
+
+    if (!impl_->tryMakeRoomForRocket()) {
+        // 已达全局粒子上限（65536）且无可回收的拖尾粒子：拒绝入队，返回 intensity=0 的事件供音效模块跳过
+        LaunchEvent rejected{};
+        rejected.position = config.origin;
+        rejected.color = config.color;
+        rejected.type = config.type;
+        rejected.intensity = 0.f;
+        rejected.radius = 0.f;
+        rejected.time = time;
+        return rejected;
+    }
+
     Firework fw = detail::createFirework(config, time);
     LaunchEvent event = detail::makeLaunchEvent(fw);
     impl_->rockets.push_back({std::move(fw), 0.f});
