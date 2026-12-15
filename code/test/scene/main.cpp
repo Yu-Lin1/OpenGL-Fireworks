@@ -3,6 +3,8 @@
 #include "scene/Water.h"
 #include "core/Shader.h"
 #include "rendering/Reflection.h"
+#include "rendering/PostProcessing.h"
+#include "particle/ParticleSystem.h"
 #include <glad/gl.h>
 #include <GLFW/glfw3.h>
 #include <glm/gtc/matrix_transform.hpp>
@@ -49,7 +51,34 @@ int testLights() {
     if (!scene.lights().empty()) return 5;
     scene.update(0.f, {source}, true);
     scene.reset();
-    return scene.lights().empty() ? 0 : 6;
+    if (!scene.lights().empty()) return 6;
+
+    auto secondary = event({4,5,6}, source.color, 4.2f);
+    secondary.secondary = true;
+    auto contains = [&](const ExplosionEvent& burst) {
+        return std::any_of(scene.lights().begin(), scene.lights().end(),
+            [&](const PointLight& light) { return light.position == burst.position; });
+    };
+    scene.update(0.f, {source}, true);
+    scene.update(.2f, Explosions(maxSceneLights, secondary), true);
+    if (scene.lights().size() != maxSceneLights || !contains(source)) return 7;
+
+    // A weaker newcomer must not evict an active light, even on a tie.
+    auto incoming = event({7,8,9}, source.color, secondary.intensity);
+    scene.update(0.f, {incoming}, true);
+    if (contains(incoming)) return 8;
+    incoming.intensity = 1.f;
+    scene.update(0.f, {incoming}, true);
+    if (contains(incoming)) return 9;
+
+    // At 0.4 s the secondary lights have faded below 1, the primary is still above 1.
+    scene.update(.4f, {incoming}, true);
+    if (!contains(incoming) || !contains(source) || scene.lights().size() != maxSceneLights) return 10;
+
+    // The primary can also be replaced once its actual power drops below 4.2.
+    scene.update(.6f, Explosions(maxSceneLights, secondary), true);
+    if (contains(source) || contains(incoming) || scene.lights().size() != maxSceneLights) return 11;
+    return 0;
 }
 
 struct Window {
@@ -197,6 +226,111 @@ void saveBmp(const std::filesystem::path& path, int w, int h) {
     if (!file) throw std::runtime_error("Screenshot write failed");
 }
 
+void integratedPreview(bool visible, const std::filesystem::path& output) {
+    Window window(visible);
+    int w, h;
+    glfwGetFramebufferSize(window.handle,&w,&h);
+    glViewport(0,0,w,h);
+    Scene scene;
+    Water water;
+    ParticleSystem particles;
+    PostProcessing post;
+    post.resize(w,h);
+    RenderSettings settings;
+    settings.bloomStrength = .75f;
+    const std::array<FireworkConfig,3> shells{{
+        {FireworkType::Sphere, {-34,0,-8}, {1,.23f,.035f}, 350,22,31,false},
+        {FireworkType::Ring, {0,0,-39}, {.03f,.55f,1}, 245,28,42,false},
+        {FireworkType::Sphere, {34,0,-12}, {1,.045f,.33f}, 370,23,33,false}
+    }};
+    constexpr double step = 1.0/60.0;
+    int tick = 0;
+    int bursts = 0;
+    auto advance = [&] {
+        if (tick == 0) particles.launch(shells[1],0);
+        if (tick == 20) particles.launch(shells[0],tick*step);
+        if (tick == 16) particles.launch(shells[2],tick*step);
+        ++tick;
+        const auto events = particles.update(float(step),tick*step,settings);
+        scene.update(float(step),events,settings.dynamicLighting);
+        bursts += static_cast<int>(events.size());
+    };
+    auto render = [&](bool side, RenderSettings options) {
+        const glm::vec3 eye = side ? glm::vec3(32,9,86) : glm::vec3(0,9,106);
+        const View view{glm::lookAt(eye,glm::vec3(0,7,-24),glm::vec3(0,1,0)),
+                        glm::perspective(glm::radians(54.f),float(w)/h,.1f,1000.f),eye};
+        ReflectionMap reflection;
+        if (options.reflection) {
+            const auto mirror = mirrorView(view,fw::scene::lake);
+            post.beginReflection();
+            scene.drawSkyAndGround(mirror);
+            // Particle shader does not write gl_ClipDistance. Clip terrain only.
+            glDisable(GL_CLIP_DISTANCE0);
+            particles.draw(mirror);
+            reflection = post.endReflection(mirror);
+            if (!glIsTexture(reflection.texture)) throw std::runtime_error("Missing reflection texture");
+        }
+        post.beginHDR();
+        scene.drawSkyAndGround(view);
+        water.draw(view,scene.lights(),reflection,float(tick*step),options);
+        particles.draw(view);
+        post.present(options);
+        if (glGetError()!=GL_NO_ERROR) throw std::runtime_error("Integrated draw failed");
+    };
+
+    if (!visible) {
+        std::filesystem::create_directories(output);
+        auto capture = [&](const char* name, bool side, RenderSettings options) {
+            render(side,options);
+            saveBmp(output/name,w,h);
+            std::cout << name << " tick=" << tick << " bursts=" << bursts
+                      << " lights=" << scene.lights().size()
+                      << " particles=" << particles.particleCount() << '\n';
+        };
+        while (tick < 85) advance();
+        capture("launch.bmp",false,settings);
+        while (bursts < 3 && tick < 300) advance();
+        if (bursts != 3 || scene.lights().size()!=3)
+            throw std::runtime_error("Expected three simultaneous explosion lights");
+        for (int i=0; i<40; ++i) advance();
+        capture("lake.bmp",false,settings);
+        auto off = settings;
+        off.reflection = false;
+        off.bloom = false;
+        capture("off.bmp",false,off);
+        for (int i=0; i<19; ++i) advance();
+        capture("shore.bmp",true,settings);
+        while (tick < 390) advance();
+        if (!scene.lights().empty()) throw std::runtime_error("Expired lights remain");
+        return;
+    }
+
+    glfwSwapInterval(1);
+    double last = glfwGetTime();
+    double elapsed = 0;
+    while (!glfwWindowShouldClose(window.handle)) {
+        glfwPollEvents();
+        if (glfwGetKey(window.handle,GLFW_KEY_ESCAPE)==GLFW_PRESS) break;
+        const double now = glfwGetTime();
+        elapsed += std::min(.1,now-last);
+        last = now;
+        while (elapsed >= step) {
+            if (tick >= 390) {
+                particles.reset();
+                scene.reset();
+                bursts = tick = 0;
+            }
+            advance();
+            elapsed -= step;
+        }
+        auto options = settings;
+        if (glfwGetKey(window.handle,GLFW_KEY_3)==GLFW_PRESS)
+            options.reflection = options.bloom = false;
+        render(glfwGetKey(window.handle,GLFW_KEY_2)==GLFW_PRESS,options);
+        glfwSwapBuffers(window.handle);
+    }
+}
+
 void preview(bool visible, const std::filesystem::path& output) {
     Window window(visible);
     Scene scene;
@@ -275,6 +409,8 @@ int main(int argc, char** argv) {
     try {
         if (argc == 2 && std::string_view(argv[1]) == "--preview") preview(true,{});
         else if (argc == 3 && std::string_view(argv[1]) == "--capture") preview(false,argv[2]);
+        else if (argc == 2 && std::string_view(argv[1]) == "--integrated") integratedPreview(true,{});
+        else if (argc == 3 && std::string_view(argv[1]) == "--capture-integrated") integratedPreview(false,argv[2]);
         else return testLights();
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

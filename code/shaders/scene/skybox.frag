@@ -31,7 +31,8 @@ void main() {
     float height = max(d.y,0.0);
     vec3 color = mix(vec3(.018,.028,.058), vec3(.0018,.0032,.012), smoothstep(0.0,.58,height));
     float haze = noise(uv*25.0)*.6 + noise(uv*59.0)*.3 + noise(uv*132.0)*.1;
-    float lane = exp(-pow((dot(d,normalize(vec3(.64,-.78,.43)))+.23)*6.8, 2.0));
+    float offset = (dot(d,normalize(vec3(.64,-.78,.43)))+.23)*6.8;
+    float lane = exp(-offset*offset);
     color += vec3(.009,.010,.030) * lane * pow(haze,1.9);
     color += smoothstep(.005,.19,d.y) *
         (stars(uv,vec2(420,210),.95) + stars(uv,vec2(176,88),.976));

@@ -15,3 +15,9 @@ Pop-Location
 - `Scene::drawSkyAndGround` 使用传入的观察与投影矩阵绘制程序化天空、山体、湖岸和针叶林。地形着色器通过多尺度噪声区分砾石、草地和裸岩，并加入 Blinn–Phong 彩色光照。
 - `Water::draw` 根据世界坐标投影采样借用的反射纹理，按时间扰动反射坐标和水面法线。反射关闭或纹理句柄为零时，水面使用基础天空色。渲染模块负责生产反射纹理，场景仅在绘制当前帧时借用。
 - 场景资源在首次绘制时创建。场景和水面对象需要在 OpenGL 上下文销毁前释放。程序化天空与地表材质无需外部贴图。
+
+## 粒子、场景和后处理联调
+
+完成构建后，在 code 目录执行 `../build/local/test_scene.exe --integrated`。按住 2 切换侧视角，按住 3 同时关闭反射和 Bloom，Esc 退出。
+使用 `../build/local/test_scene.exe --capture-integrated ../build/local/scene-integrated` 导出升空、爆炸、同帧关闭反射和 Bloom、侧视角四张图，并检查光源生成和回收。
+反射通道绘制地形时启用水面裁剪。当前粒子着色器未输出裁剪距离，联调入口在绘制镜像粒子时临时关闭裁剪。
