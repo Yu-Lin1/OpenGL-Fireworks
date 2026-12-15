@@ -1,0 +1,45 @@
+#version 330 core
+
+layout(location = 0) in vec2 aCorner;      // 四边形局部角点 [-1, 1]^2
+layout(location = 1) in vec3 aPosition;    // 粒子世界空间中心位置
+layout(location = 2) in float aSize;       // 粒子核心半径（米）
+layout(location = 3) in vec3 aColor;       // 线性 RGB 颜色
+layout(location = 4) in float aAlpha;      // 透明度 [0, 1]
+layout(location = 5) in float aBrightness; // HDR 发光强度倍率
+layout(location = 6) in float aKind;       // 粒子类别：0=火箭，1=火花，2=拖尾
+
+uniform mat4 uView;
+uniform mat4 uProjection;
+uniform float uViewportHeight;             // 当前视口高度（像素），用于远距最小尺寸保护
+
+out vec2 vLocalPos;
+out vec3 vColor;
+out float vAlpha;
+out float vBrightness;
+out float vKind;
+
+void main() {
+    // 按类别放大公告牌半径，为柔和径向光晕留出羽化空间
+    float haloScale = (aKind < 0.5) ? 5.2 : ((aKind > 1.5) ? 3.2 : 4.2);
+
+    // 根据相机空间深度计算屏幕最小像素半径，避免 90 米外远景粒子缩至亚像素而闪烁消失
+    vec4 viewCenter = uView * vec4(aPosition, 1.0);
+    float viewDepth = max(-viewCenter.z, 0.25);
+    float projScale = max(abs(uProjection[1][1]), 0.5);
+    float minPixelHalfSize = (aKind < 0.5) ? 3.8 : ((aKind > 1.5) ? 1.8 : 2.6);
+    float minWorldRadius = (minPixelHalfSize * 2.0 * viewDepth) / (max(uViewportHeight, 1.0) * projScale);
+    float radius = max(aSize * haloScale, minWorldRadius);
+
+    // 直接从视图矩阵提取相机右轴与上轴构建公告牌（同时兼容正常相机与镜像反射相机）
+    vec3 camRight = normalize(vec3(uView[0][0], uView[1][0], uView[2][0]));
+    vec3 camUp    = normalize(vec3(uView[0][1], uView[1][1], uView[2][1]));
+
+    vec3 worldPos = aPosition + (camRight * aCorner.x + camUp * aCorner.y) * radius;
+    gl_Position = uProjection * uView * vec4(worldPos, 1.0);
+
+    vLocalPos = aCorner;
+    vColor = aColor;
+    vAlpha = aAlpha;
+    vBrightness = aBrightness;
+    vKind = aKind;
+}
