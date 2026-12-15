@@ -13,7 +13,7 @@ int main() {
     show.load("assets/shows/finale.json");
     if (show.update(0).size() != 3 || !show.update(1).empty()) return 4;
 
-    // Verify pollInput safely handles null window and Audio handles events cleanly.
+    // Verify pollInput safely handles null window.
     const Commands nullCmd = pollInput(nullptr, false, false);
     if (nullCmd.launch || nullCmd.reset || nullCmd.toggleFullscreen || nullCmd.quit) return 5;
 
@@ -21,21 +21,46 @@ int main() {
     AudioSettings audioCfg;
     audioCfg.sound = true;
     audioCfg.music = false;
-    audioCfg.muted = true;
-    audioCfg.volume = 0.5f;
+    audioCfg.muted = false;
+    audioCfg.volume = 0.0f; // Keep output silent during automated test while enabling audio gating.
     audio.configure(audioCfg, false);
-    LaunchEvent launchEvt;
-    launchEvt.position = glm::vec3(0.f, 0.f, 0.f);
-    launchEvt.type = FireworkType::Heart;
-    audio.onLaunch(launchEvt);
-    ExplosionEvent expEvt;
-    expEvt.position = glm::vec3(0.f, 40.f, 0.f);
-    expEvt.type = FireworkType::Heart;
-    expEvt.secondary = false;
-    audio.onExplosion(expEvt);
+
+    // Rejected launch/explosion (intensity <= 0 per PR #10 cap convention) must be skipped.
+    LaunchEvent rejectedLaunch;
+    rejectedLaunch.position = glm::vec3(0.f, 0.f, 0.f);
+    rejectedLaunch.type = FireworkType::Heart;
+    rejectedLaunch.intensity = 0.0f;
+    rejectedLaunch.radius = 0.0f;
+    audio.onLaunch(rejectedLaunch);
+    if (audio.acceptedCount() != 0) return 6;
+
+    ExplosionEvent rejectedExplosion;
+    rejectedExplosion.position = glm::vec3(0.f, 40.f, 0.f);
+    rejectedExplosion.type = FireworkType::Heart;
+    rejectedExplosion.intensity = 0.0f;
+    audio.onExplosion(rejectedExplosion);
+    if (audio.acceptedCount() != 0) return 7;
+
+    // Valid launch and explosion events must be accepted, then cleared on reset.
+    LaunchEvent validLaunch;
+    validLaunch.position = glm::vec3(0.f, 0.f, 0.f);
+    validLaunch.type = FireworkType::Heart;
+    validLaunch.intensity = 1.0f;
+    audio.onLaunch(validLaunch);
+    if (audio.acceptedCount() != 1) return 8;
+
+    ExplosionEvent validExplosion;
+    validExplosion.position = glm::vec3(0.f, 40.f, 0.f);
+    validExplosion.type = FireworkType::Heart;
+    validExplosion.secondary = false;
+    validExplosion.intensity = 1.0f;
+    audio.onExplosion(validExplosion);
+    if (audio.acceptedCount() != 2) return 9;
+
     audio.reset();
+    if (audio.acceptedCount() != 0) return 10;
 
     GUI gui;
-    if (gui.capturesMouse() || gui.capturesKeyboard()) return 6;
+    if (gui.capturesMouse() || gui.capturesKeyboard()) return 11;
     return 0;
 }
