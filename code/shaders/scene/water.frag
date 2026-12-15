@@ -54,7 +54,9 @@ vec3 reflectedColor(vec2 uv, vec2 spread) {
             color += texture(reflectionTexture,clamp(uv+vec2(x,y)*spread,0.0,1.0)).rgb * weight;
         }
     }
-    return color;
+    // Compress intense HDR sparks before the final bloom pass, preserving hue.
+    float peak = max(color.r,max(color.g,color.b));
+    return color / (1.0 + .38*peak);
 }
 
 void main() {
@@ -84,18 +86,26 @@ void main() {
     float distanceBlur = smoothstep(24.0,155.0,distanceToEye);
     if (reflectionEnabled > .5 && reflected.w > 0.0) {
         vec2 uv = reflected.xy/reflected.w*.5+.5;
-        uv += slope * vec2(.22,.12) * mix(1.0,.55,distanceBlur);
+        // Short crests stretch bright reflections in the viewing direction.
+        vec2 along = V.xz / max(length(V.xz),.001);
+        vec2 across = vec2(along.y,-along.x);
+        vec2 wind = p + vec2(.15,-.24)*time;
+        float chop = noise(wind*vec2(.68,4.3)) - .5;
+        chop += .50*(noise(wind*vec2(1.35,8.1)+time*.28)-.5);
+        chop *= rippleEnabled*(1.0-smoothstep(.12,.8,footprint));
+        uv.x += dot(slope,across) * .13;
+        uv.y += dot(slope,along)*.68 + chop*.064;
         vec2 edge = min(uv,1.0-uv);
         float visible = smoothstep(0.0,.035,min(edge.x,edge.y));
         vec2 pixel = 1.0/vec2(textureSize(reflectionTexture,0));
-        vec2 spread = pixel * mix(vec2(1.9,1.15),vec2(8.0,4.7),distanceBlur);
+        vec2 spread = pixel * mix(vec2(1.1,1.8),vec2(3.8,4.7),distanceBlur);
         spread *= 1.0 + .25*bedVisibility;
         sky = mix(sky,reflectedColor(uv,spread),visible);
     }
-        // Mild changes in roughness break up the regular mirror image in the foreground.
+    // Mild changes in roughness break up the regular mirror image in the foreground.
     float ripplePatches = noise(p*vec2(.24,.59)+vec2(.035,-.027)*time);
     float roughness = mix(1.0,mix(.63,1.0,ripplePatches),rippleEnabled*(1.0-distanceBlur*.6));
-    float reflectance = (.095+.84*fresnel) * mix(1.0,.82,bedVisibility) * roughness;
+    float reflectance = (.050+.71*fresnel) * mix(1.0,.82,bedVisibility) * roughness;
     vec3 color = mix(water,sky,reflectance);
     for (int i=0; i<int(lightCount); ++i) {
         vec3 delta = lights[i].position-world;

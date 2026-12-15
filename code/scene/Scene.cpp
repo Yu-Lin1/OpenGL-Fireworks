@@ -30,10 +30,19 @@ void Scene::update(float dt, const Explosions& events, bool enableLighting) {
 
     for (const auto& event : events) {
         if (event.intensity <= 0.f || event.radius <= 0.f) continue;
-        if (lights.size() == maxSceneLights) lights.erase(lights.begin());
         auto light = lightFrom(event);
         light.lifetime = event.secondary ? .65f : 1.5f;
-        lights.push_back(light);
+        if (lights.size() < maxSceneLights) {
+            lights.push_back(light);
+            continue;
+        }
+
+        // Compare the same faded power used by both shaders. Keep existing lights on ties.
+        auto weakest = std::min_element(lights.begin(), lights.end(),
+            [](const PointLight& a, const PointLight& b) {
+                return currentLightPower(a) < currentLightPower(b);
+            });
+        if (currentLightPower(light) > currentLightPower(*weakest)) *weakest = light;
     }
 }
 

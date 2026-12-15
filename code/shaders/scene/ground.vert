@@ -10,5 +10,6 @@ void main() {
     world = position;
     surfaceNormal = normal;
     surfaceType = material;
+    gl_ClipDistance[0] = position.y;
     gl_Position = viewProjection * vec4(position, 1.0);
 }
