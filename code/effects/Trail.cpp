@@ -3,7 +3,7 @@
 #include "Trail.h"
 
 namespace fw {
-    //fxy：我的实现是把dt时间内spark当作匀速运动，在上次生成trail的位置往下0.1s、0.2s...dt的位置分别生成trail，trail的参数来自于spark
+    //fxy：我的实现是把dt时间内spark当作匀速运动，在dt内与最近的0.1s对齐，然后没0.1s产生一颗trail，trail的参数来自于spark
 void emitTrail(Particle& spark, float dt, std::vector<Particle>& output) {
         if(spark.kind == ParticleKind::Trail || spark.alpha <= 0.15f || dt <= 0.f){
             return;
@@ -13,8 +13,8 @@ void emitTrail(Particle& spark, float dt, std::vector<Particle>& output) {
         auto nextPos = spark.position + spark.velocity * dt;
 
         float t;
-
-        for(t = spark.lastTrailTime + 0.1f; t < spark.age + dt; t += 0.1f){
+        
+        for(t = std::floor(spark.age * 10.f) * 0.1f + 0.1f; t <= spark.age + dt; t += 0.1f){
             Particle trail;
             trail.kind = ParticleKind::Trail;
             trail.position = curPos + (nextPos - curPos) * ((t - spark.lastTrailTime) / (spark.age + dt - spark.lastTrailTime));
@@ -29,7 +29,5 @@ void emitTrail(Particle& spark, float dt, std::vector<Particle>& output) {
 
             output.push_back(trail);
         }
-
-        spark.lastTrailTime = t - 0.1f;
     }
 }

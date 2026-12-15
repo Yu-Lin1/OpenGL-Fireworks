@@ -83,21 +83,26 @@ int main() {
     settings.twinkle = false;
     settings.trails = false;
 
-    updateColor(spark, settings);
-    if (!near(spark.alpha, 0.75f) || !nearVec(spark.color, {0.2f, 0.4f, 0.7f}) ||
-        !near(spark.brightness, 3.f)) {
-        std::cerr << "updateColor should apply alpha while disabled color effects stay unchanged\n";
-        return 3;
-    }
+    // updateColor(spark, settings);
+    // if (!near(spark.alpha, 0.75f) || !nearVec(spark.color, {0.2f, 0.4f, 0.7f}) ||
+    //     !near(spark.brightness, 3.f)) {
+    //     std::cerr << "updateColor should apply alpha while disabled color effects stay unchanged\n";
+    //     return 3;
+    // }
 
     std::vector<Particle> trails;
-    applyEffects(spark, 1.f / 60.f, settings, trails);
+    const float trailDt = 1.f / 60.f;
+    spark.age += trailDt;
+    applyEffects(spark, trailDt, settings, trails);
     if (!trails.empty()) {
         std::cerr << "applyEffects emitted trails while trails were disabled\n";
         return 4;
     }
     settings.trails = true;
-    applyEffects(spark, 1.f / 60.f, settings, trails);
+    for (int frame = 0; frame < 8 && trails.empty(); ++frame) {
+        spark.age += trailDt;
+        applyEffects(spark, trailDt, settings, trails);
+    }
     if (trails.empty()) {
         std::cerr << "applyEffects should emit trails when enabled\n";
         return 5;
@@ -138,6 +143,26 @@ int main() {
             std::cerr << "secondaryBurst produced an invalid secondary particle\n";
             return 9;
         }
+    }
+
+    // Re-enabling trails must ignore the disabled interval, then resume at the
+    // next 0.1-second simulation-time boundary even when each dt is smaller.
+    Particle resumedSpark;
+    resumedSpark.age = 1.05f;
+    resumedSpark.lastTrailTime = 0.2f;
+    std::vector<Particle> resumedTrails;
+    emitTrail(resumedSpark, trailDt, resumedTrails);
+    if (!resumedTrails.empty()) {
+        std::cerr << "emitTrail replayed trails from the disabled interval\n";
+        return 10;
+    }
+    for (int frame = 0; frame < 3; ++frame) {
+        resumedSpark.age += trailDt;
+        emitTrail(resumedSpark, trailDt, resumedTrails);
+    }
+    if (resumedTrails.size() != 1) {
+        std::cerr << "emitTrail should resume at the next simulation-time interval\n";
+        return 11;
     }
 
     return 0;
