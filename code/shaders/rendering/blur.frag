@@ -6,7 +6,7 @@ uniform float dx;
 uniform float dy;
 out vec4 fragment;
 
-const float weights[5] = { .227027, .1945946, .1216216, .054054, .016216 };
+const float weights[5] = float[5](.227027, .1945946, .1216216, .054054, .016216);
 
 void main() {
     vec2 offset = vec2(dx, dy);
