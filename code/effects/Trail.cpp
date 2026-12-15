@@ -1,5 +1,5 @@
 #include <algorithm>
-
+#include <iostream>
 #include "Trail.h"
 
 namespace fw {
@@ -9,15 +9,16 @@ void emitTrail(Particle& spark, float dt, std::vector<Particle>& output) {
             return;
         }
 
-        auto curPos =spark.position;
-        auto nextPos = spark.position - spark.velocity * dt;
+        auto lstPos = spark.position - spark.velocity * dt;
+        auto curPos = spark.position;
 
-        float t;
-        
-        for(t = std::floor(spark.age * 10.f) * 0.1f + 0.1000001f; t <= spark.age + dt; t += 0.1f){
+        float t, lstT = std::floor((spark.age - dt) * 10.f) * 0.1f + 0.1f, st = spark.age - dt;
+        // std::cout << spark.age << " " << lstT << " " << st << " " << dt << std::endl;
+        for(t = lstT - 1e-6; t <= spark.age; t += 0.1f){
+            std::cout << spark.age << " " << lstT << " " << st << " " << dt << std::endl;
             Particle trail;
             trail.kind = ParticleKind::Trail;
-            trail.position = curPos + (nextPos - curPos) * ((t - std::floor(spark.age * 10.f) * 0.1f + 0.1f) / (spark.age + dt - std::floor(spark.age * 10.f) * 0.1f + 0.1f));
+            trail.position = lstPos + (curPos - lstPos) * ((t - st) / (spark.age - st));
             trail.velocity = glm::vec3(0.f);
             trail.acceleration = glm::vec3(0.f);
             trail.color = spark.color;
