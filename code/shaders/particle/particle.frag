@@ -29,14 +29,14 @@ void main() {
         radiance = col * brightness * (core * 1.35 + halo * 0.55);
     } else if (vKind > 1.5) {
         // 拖尾余烬：柔和的高斯微光，衬托轨迹而不喧宾夺主
-        float glow = exp(-r2 * 4.5) * edgeFade;
-        radiance = baseColor * brightness * (glow * 0.55);
+        float glow = exp(-r2 * 5.0) * edgeFade;
+        radiance = baseColor * brightness * (glow * 0.50);
     } else {
-        // 爆炸火花：白热中心 + 高饱和度彩色外晕（输出 > 1.0 的 HDR 值以驱动 Bloom 辉光）
-        float core = exp(-r2 * 14.0);
-        float halo = exp(-r2 * 3.0) * edgeFade;
-        vec3 col = mix(baseColor, vec3(1.0), 0.52 * core);
-        radiance = col * brightness * (core * 1.15 + halo * 0.42);
+        // 爆炸火花：紧致白热中心 + 紧凑高饱和彩色外晕，密集形态下不糊成白雾同时保持 HDR Bloom
+        float core = exp(-r2 * 16.0);
+        float halo = exp(-r2 * 4.8) * edgeFade;
+        vec3 col = mix(baseColor, vec3(1.0), 0.36 * core);
+        radiance = col * brightness * (core * 1.05 + halo * 0.22);
     }
 
     // 输出未截断的线性 HDR 辐射度，配合加法混合（GL_SRC_ALPHA, GL_ONE）按 alpha 叠加
