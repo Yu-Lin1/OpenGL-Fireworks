@@ -15,6 +15,7 @@ public:
     void onLaunch(const LaunchEvent& event);
     void onExplosion(const ExplosionEvent& event);
     void reset();
+    std::size_t acceptedCount() const;
 
 private:
     struct Impl;

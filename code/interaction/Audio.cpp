@@ -163,6 +163,7 @@ struct Audio::Impl {
     ma_audio_buffer bgmBuffer{};
     bool hasBgmSound = false;
     bool hasBgmBuffer = false;
+    std::size_t acceptedCount = 0;
 
     void initEngine() {
         ma_engine_config cfg = ma_engine_config_init();
@@ -250,7 +251,9 @@ struct Audio::Impl {
 
     void playEffect(const std::string& filePath, const std::vector<float>& fallbackPcm,
                     const glm::vec3& position, float gain, float pitch) {
-        if (!ready || !settings.sound || settings.muted || paused) return;
+        if (!settings.sound || settings.muted || paused) return;
+        ++acceptedCount;
+        if (!ready) return;
 
         Voice* voice = acquireVoice();
         bool loaded = false;
@@ -333,12 +336,14 @@ void Audio::configure(AudioSettings settings, bool paused) {
 }
 
 void Audio::onLaunch(const LaunchEvent& event) {
+    if (!(event.intensity > 0.0f)) return;
     const float typePitch = 0.94f + 0.03f * static_cast<float>(static_cast<int>(event.type));
     const float gain = std::clamp(0.45f + 0.25f * event.intensity, 0.25f, 0.9f);
     impl_->playEffect(impl_->launchFile, impl_->launchPcm, event.position, gain, typePitch);
 }
 
 void Audio::onExplosion(const ExplosionEvent& event) {
+    if (!(event.intensity > 0.0f)) return;
     const auto& fallback = event.secondary ? impl_->secondaryPcm : impl_->explosionPcm;
     const float basePitch = event.secondary ? 1.18f : 0.92f;
     const float typeOffset = 0.04f * static_cast<float>(static_cast<int>(event.type));
@@ -348,6 +353,7 @@ void Audio::onExplosion(const ExplosionEvent& event) {
 }
 
 void Audio::reset() {
+    impl_->acceptedCount = 0;
     if (!impl_->ready) return;
     for (auto& v : impl_->voices) {
         v.release();
@@ -356,5 +362,9 @@ void Audio::reset() {
         ma_sound_stop(&impl_->bgmSound);
         ma_sound_seek_to_pcm_frame(&impl_->bgmSound, 0);
     }
+}
+
+std::size_t Audio::acceptedCount() const {
+    return impl_->acceptedCount;
 }
 } // namespace fw
