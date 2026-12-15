@@ -20,13 +20,13 @@ out float vKind;
 
 void main() {
     // 按类别放大公告牌半径，为柔和径向光晕留出羽化空间
-    float haloScale = (aKind < 0.5) ? 5.2 : ((aKind > 1.5) ? 3.2 : 4.2);
+    float haloScale = (aKind < 0.5) ? 5.0 : ((aKind > 1.5) ? 2.6 : 3.2);
 
     // 根据相机空间深度计算屏幕最小像素半径，避免 90 米外远景粒子缩至亚像素而闪烁消失
     vec4 viewCenter = uView * vec4(aPosition, 1.0);
     float viewDepth = max(-viewCenter.z, 0.25);
     float projScale = max(abs(uProjection[1][1]), 0.5);
-    float minPixelHalfSize = (aKind < 0.5) ? 3.8 : ((aKind > 1.5) ? 1.8 : 2.6);
+    float minPixelHalfSize = (aKind < 0.5) ? 3.8 : ((aKind > 1.5) ? 1.4 : 2.0);
     float minWorldRadius = (minPixelHalfSize * 2.0 * viewDepth) / (max(uViewportHeight, 1.0) * projScale);
     float radius = max(aSize * haloScale, minWorldRadius);
 
@@ -35,6 +35,8 @@ void main() {
     vec3 camUp    = normalize(vec3(uView[0][1], uView[1][1], uView[2][1]));
 
     vec3 worldPos = aPosition + (camRight * aCorner.x + camUp * aCorner.y) * radius;
+    // 湖面 y=0：中心在水下整片裁掉，中心在水上则精确按世界 y=0 裁剪边缘
+    gl_ClipDistance[0] = (aPosition.y < 0.0) ? aPosition.y : worldPos.y;
     gl_Position = uProjection * uView * vec4(worldPos, 1.0);
 
     vLocalPos = aCorner;
