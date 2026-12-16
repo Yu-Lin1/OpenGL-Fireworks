@@ -84,9 +84,11 @@ struct Audio::Impl {
         ma_audio_buffer buffer{};
         bool hasSound = false;
         bool hasBuffer = false;
+        bool suspended = false;
         float gain = 0.f;
 
         void release() {
+            suspended = false;
             if (hasSound) {
                 ma_sound_stop(&sound);
                 ma_sound_uninit(&sound);
@@ -259,21 +261,31 @@ Audio::~Audio() {
 
 void Audio::configure(AudioSettings settings, bool paused) {
     const bool musicChanged = impl_->settings.music != settings.music;
+    const bool pauseChanged = impl_->paused != paused;
     impl_->settings = settings;
     impl_->paused = paused;
     if (!impl_->ready) return;
 
     const float master = settings.muted ? 0.0f : std::clamp(settings.volume, 0.0f, 1.0f);
     ma_engine_set_volume(&impl_->engine, master);
-    if (musicChanged) impl_->rebalanceVoices();
-
-    if (paused || settings.muted || !settings.sound) {
-        for (auto& v : impl_->voices) {
-            if (v.hasSound && ma_sound_is_playing(&v.sound)) {
-                ma_sound_stop(&v.sound);
+    if (settings.muted || !settings.sound) {
+        for (auto& voice : impl_->voices) voice.release();
+    } else if (pauseChanged) {
+        for (auto& voice : impl_->voices) {
+            if (!voice.hasSound) continue;
+            if (paused && ma_sound_is_playing(&voice.sound)) {
+                // Stopping the node preserves the clip's PCM cursor.
+                voice.suspended = ma_sound_stop(&voice.sound) == MA_SUCCESS;
+            } else if (!paused && voice.suspended) {
+                voice.suspended = false;
+                if (!ma_sound_at_end(&voice.sound)) {
+                    ma_sound_set_volume(&voice.sound, 0.f);
+                    ma_sound_start(&voice.sound);
+                }
             }
         }
     }
+    if (musicChanged || (pauseChanged && !paused)) impl_->rebalanceVoices();
 
     if (impl_->hasBgmSound) {
         const bool shouldPlayBgm = settings.music && !settings.muted && !paused;

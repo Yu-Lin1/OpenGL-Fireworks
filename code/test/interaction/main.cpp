@@ -57,10 +57,23 @@ int main() {
     audio.onExplosion(validExplosion);
     if (audio.acceptedCount() != 2) return 9;
 
+    audio.configure(audioCfg, true);
+    audio.configure(audioCfg, true);
+    audio.onLaunch(validLaunch);
+    audio.onExplosion(validExplosion);
+    if (audio.acceptedCount() != 2) return 10;
+
+    audio.configure(audioCfg, false);
+    if (audio.acceptedCount() != 2) return 11;
+    audio.onExplosion(validExplosion);
+    if (audio.acceptedCount() != 3) return 12;
+
+    audio.configure(audioCfg, true);
     audio.reset();
-    if (audio.acceptedCount() != 0) return 10;
+    audio.configure(audioCfg, false);
+    if (audio.acceptedCount() != 0) return 13;
 
     GUI gui;
-    if (gui.capturesMouse() || gui.capturesKeyboard()) return 11;
+    if (gui.capturesMouse() || gui.capturesKeyboard()) return 14;
     return 0;
 }
