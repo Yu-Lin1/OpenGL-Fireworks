@@ -52,7 +52,7 @@ public:
     void release();
 
 private:
-    // 每个粒子实例上传到 GPU 的紧凑顶点属性（40 字节/粒子）
+    // 每个粒子实例上传到 GPU 的紧凑顶点属性（52 字节/粒子）
     struct InstanceData {
         glm::vec3 position;
         float size;
@@ -60,6 +60,7 @@ private:
         float alpha;
         float brightness;
         float kind;
+        glm::vec3 velocity;     // 用于沿运动方向拉长公告牌
     };
 
     // 首次绘制（或上下文切换后）延迟创建 VAO/VBO 并加载粒子着色器

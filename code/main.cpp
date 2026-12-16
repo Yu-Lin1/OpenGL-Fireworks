@@ -20,7 +20,12 @@ int main(int argc, char** argv) {
         auto dir = fs::absolute(argv[0]).parent_path();
 #endif
         if (fs::exists(dir/"shaders/core/grid.vert")) fs::current_path(dir);
-        return fw::Application().run(argc > 1 && std::string_view(argv[1]) == "--smoke");
+        fw::Application app;
+        const std::string_view option = argc > 1 ? argv[1] : "";
+        if (option == "--framework" || option == "--framework-smoke") {
+            return app.runFramework(option == "--framework-smoke");
+        }
+        return app.run(option == "--smoke");
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
         return 1;

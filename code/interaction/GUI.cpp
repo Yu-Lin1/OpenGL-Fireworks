@@ -44,8 +44,12 @@ void loadChineseFont(float pixelSize) {
     if (ranges.empty()) {
         ImFontGlyphRangesBuilder builder;
         builder.AddRanges(io.Fonts->GetGlyphRangesDefault());
-        builder.AddRanges(io.Fonts->GetGlyphRangesChineseSimplifiedCommon());
-        builder.AddText("×°米秒。，：（）/");
+        // Include the exact panel labels, including characters outside ImGui's common set.
+        builder.AddText("×°。，：（）/显示隐藏"
+                        "与主乐二位停像光全兰典冰出切制动参反发变台固场子定射尾屏左序度式强形彩影心态扩拖"
+                        "拟换控摄效散数旋景暂曝曲机染柳树模橙次水波浪渐渲源演漫炸点烁烟爆特状环球由电目秒"
+                        "程章米粉粒紫纹终经绕继续绿罗置翠背自色花蓝虹螺表视角设辉退速部重量金键闪霓静面音"
+                        "频颜高");
         builder.BuildRanges(&ranges);
     }
 
@@ -86,6 +90,7 @@ void applyPanelStyle(float scale) {
 struct GUI::Impl {
     GLFWwindow* window = nullptr;
     bool ownsContext = false;
+    bool panelVisible = true;
     bool initialized = false;
     int fontPixels = 0;
     float density = 1.0f;
@@ -99,7 +104,7 @@ struct GUI::Impl {
         if (winW <= 0 || winH <= 0 || fbW <= 0 || fbH <= 0) return;
 
         const float d = static_cast<float>(fbH) / static_cast<float>(winH);
-        const float ratio = std::clamp(std::min(winW / 1280.0f, winH / 790.0f), 1.0f, 2.25f);
+        const float ratio = std::clamp(std::min(winW / 1280.0f, winH / 790.0f), 1.0f, 1.65f);
         const int px = static_cast<int>(std::round(17.0f * ratio * d));
 
         if (ownsContext && (px != fontPixels || std::abs(d - density) > 0.01f)) {
@@ -153,25 +158,35 @@ Commands GUI::beginFrame(Controls& controls, std::size_t particleCount) {
         ImGui::NewFrame();
     }
 
+    if (ImGui::IsKeyPressed(ImGuiKey_F1, false)) {
+        impl_->panelVisible = !impl_->panelVisible;
+    }
+    if (!impl_->panelVisible) return pollInput(impl_->window, false, false);
+
     const auto oldStyle = ImGui::GetStyle();
     const float s = impl_->scale;
     applyPanelStyle(s);
 
     const ImVec2 display = ImGui::GetIO().DisplaySize;
-    const float panelW = std::min(display.x - 28.0f * s, 360.0f * s);
-    const float panelH = std::min(display.y - 28.0f * s, 700.0f * s);
-    ImGui::SetNextWindowPos(ImVec2(std::max(14.0f * s, display.x - panelW - 14.0f * s), 14.0f * s), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSize(ImVec2(panelW, panelH), ImGuiCond_FirstUseEver);
+    const float panelW = std::min(display.x - 28.0f * s, 400.0f * s);
+    const float panelH = std::min(display.y - 28.0f * s, 790.0f * s);
+    ImGui::SetNextWindowPos(ImVec2(std::max(14.0f * s, display.x - panelW - 14.0f * s), 14.0f * s), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(panelW, panelH), ImGuiCond_Always);
 
-    if (ImGui::Begin("烟花表演控制台", nullptr, ImGuiWindowFlags_NoCollapse)) {
+    if (ImGui::Begin("烟花表演控制台", nullptr, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize)) {
         const ImVec4 teal(0.35f, 0.93f, 0.88f, 1.0f);
         ImGui::TextColored(teal, "粒子: %zu    %.0f FPS", particleCount, ImGui::GetIO().Framerate);
+        ImGui::SameLine();
+        ImGui::TextDisabled("F1 显示/隐藏");
 
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.08f, 0.45f, 0.48f, 1.0f));
         if (ImGui::Button("发射烟花 (Space / 左键)", ImVec2(-1.0f, 34.0f * s))) {
             cmd.launch = true;
         }
         ImGui::PopStyleColor();
+        ImGui::SliderFloat("发射位置 X", &controls.firework.origin.x, -30.0f, 30.0f, "%.1f m");
+        ImGui::SliderFloat("发射位置 Z", &controls.firework.origin.z, -30.0f, 30.0f, "%.1f m");
+
 
         const float halfW = (ImGui::GetContentRegionAvail().x - 7.0f * s) * 0.5f;
         if (ImGui::Button(controls.paused ? "继续模拟" : "暂停模拟", ImVec2(halfW, 28.0f * s))) {
@@ -235,8 +250,6 @@ Commands GUI::beginFrame(Controls& controls, std::size_t particleCount) {
             ImGui::SliderInt("粒子数量", &controls.firework.count, 100, 2000);
             ImGui::SliderFloat("扩散速度", &controls.firework.speed, 5.0f, 40.0f, "%.1f m/s");
             ImGui::SliderFloat("爆炸高度", &controls.firework.height, 15.0f, 80.0f, "%.1f m");
-            ImGui::SliderFloat("发射位置 X", &controls.firework.origin.x, -30.0f, 30.0f, "%.1f m");
-            ImGui::SliderFloat("发射位置 Z", &controls.firework.origin.z, -30.0f, 30.0f, "%.1f m");
             ImGui::Checkbox("二次爆炸", &controls.firework.secondary);
         }
 
@@ -295,11 +308,11 @@ Commands GUI::beginFrame(Controls& controls, std::size_t particleCount) {
 }
 
 bool GUI::capturesMouse() const {
-    return ImGui::GetCurrentContext() != nullptr && ImGui::GetIO().WantCaptureMouse;
+    return impl_->panelVisible && ImGui::GetCurrentContext() != nullptr && ImGui::GetIO().WantCaptureMouse;
 }
 
 bool GUI::capturesKeyboard() const {
-    return ImGui::GetCurrentContext() != nullptr && ImGui::GetIO().WantCaptureKeyboard;
+    return impl_->panelVisible && ImGui::GetCurrentContext() != nullptr && ImGui::GetIO().WantCaptureKeyboard;
 }
 
 void GUI::draw() {

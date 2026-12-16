@@ -5,6 +5,7 @@ in vec3 vColor;
 in float vAlpha;
 in float vBrightness;
 in float vKind;
+in float vStretch;
 
 out vec4 fragColor;
 
@@ -19,6 +20,11 @@ void main() {
     vec3 baseColor = max(vColor, vec3(0.0));
     float brightness = max(vBrightness, 0.0);
     float alpha = clamp(vAlpha, 0.0, 1.0);
+
+    // 拉长后头部（x=+1 一侧）最亮、尾部渐暗，并按拉长倍数分摊能量，避免高速火花整体变亮。
+    float streak = clamp((vStretch - 1.0) / 1.5, 0.0, 1.0);
+    float head = mix(1.0, mix(0.25, 1.0, smoothstep(-1.0, 0.7, vLocalPos.x)), streak);
+    brightness *= head / sqrt(vStretch);
 
     vec3 radiance;
     if (vKind < 0.5) {

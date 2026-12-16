@@ -110,7 +110,7 @@ void ParticleBatchRenderer::ensureInitialized() {
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 2 * sizeof(float), nullptr);
     glVertexAttribDivisor(0, 0);
 
-    // 绑定动态实例化缓冲（location 1~6，每粒子实例更新一次）
+    // 绑定动态实例化缓冲（location 1~7，每粒子实例更新一次）
     glBindBuffer(GL_ARRAY_BUFFER, instanceVbo_);
     instanceCapacity_ = 4096;
     glBufferData(GL_ARRAY_BUFFER,
@@ -148,6 +148,11 @@ void ParticleBatchRenderer::ensureInitialized() {
                           reinterpret_cast<void*>(offsetof(InstanceData, kind)));
     glVertexAttribDivisor(6, 1);
 
+    glEnableVertexAttribArray(7); // 世界空间速度，用于运动拉丝
+    glVertexAttribPointer(7, 3, GL_FLOAT, GL_FALSE, stride,
+                          reinterpret_cast<void*>(offsetof(InstanceData, velocity)));
+    glVertexAttribDivisor(7, 1);
+
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     glBindVertexArray(0);
 }
@@ -171,6 +176,7 @@ void ParticleBatchRenderer::draw(const View& view, const std::vector<Particle>& 
         inst.alpha = alpha;
         inst.brightness = p.brightness;
         inst.kind = static_cast<float>(static_cast<int>(p.kind));
+        inst.velocity = p.velocity;
         scratch_.push_back(inst);
     }
 

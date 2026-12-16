@@ -52,6 +52,7 @@ struct ParticleSystem::Impl {
     mutable std::vector<Particle> renderBuffer; // 合并火箭与粒子用于单次批量绘制
     mutable detail::ParticleBatchRenderer renderer;
     FastRng rng;
+    std::vector<WaterImpact> impacts;
 
     Impl() {
         // 预先分配合理容量，运行稳态下避免频繁堆内存重分配
@@ -184,6 +185,7 @@ Explosions ParticleSystem::update(float dt, double time, const RenderSettings& s
         throw std::invalid_argument("ParticleSystem::update requires finite time");
     }
 
+    impl_->impacts.clear();
     Explosions events;
     if (dt == 0.f) return events;
 
@@ -235,7 +237,13 @@ Explosions ParticleSystem::update(float dt, double time, const RenderSettings& s
     std::size_t pIdx = 0;
     while (pIdx < impl_->particles.size()) {
         Particle& p = impl_->particles[pIdx];
+        const auto previous = p.position;
         detail::integrateParticle(p, dt);
+        if (p.kind == ParticleKind::Spark && previous.y >= scene::lake &&
+            p.position.y < scene::lake) {
+            const float fraction = (previous.y - scene::lake) / (previous.y - p.position.y);
+            impl_->impacts.push_back({glm::mix(previous, p.position, fraction), p.color});
+        }
 
         if (detail::isParticleExpired(p)) {
             // 仅水面上方寿命结束且带 secondary 标记的主火花可触发二次爆炸
@@ -301,7 +309,12 @@ std::size_t ParticleSystem::particleCount() const {
     return impl_->rockets.size() + impl_->particles.size();
 }
 
+const std::vector<WaterImpact>& ParticleSystem::waterImpacts() const {
+    return impl_->impacts;
+}
+
 void ParticleSystem::reset() {
+    impl_->impacts.clear();
     impl_->rockets.clear();
     impl_->particles.clear();
     impl_->newTrails.clear();
