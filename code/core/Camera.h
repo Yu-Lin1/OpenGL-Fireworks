@@ -5,6 +5,7 @@
 namespace fw {
 enum class Shot { Front, Side, Overhead, Low };
 struct CameraSettings {
+    glm::vec3 fixedEye = scene::eye, fixedTarget = scene::target;
     float duration=24;
     float speed=12, radius=scene::orbitRadius, height=scene::orbitHeight, rate=.2f;
 };

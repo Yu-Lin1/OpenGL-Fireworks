@@ -6,73 +6,13 @@
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
+#include <iostream>
 #include <vector>
 
 namespace fw {
 namespace {
 constexpr ma_uint32 kSampleRate = 44100;
 constexpr double kTwoPi = 6.28318530717958647692;
-
-float hashNoise(std::uint32_t& state) {
-    state = state * 1664525u + 1013904223u;
-    return static_cast<float>(static_cast<std::int32_t>(state)) / 2147483648.0f;
-}
-
-std::vector<float> generateLaunchPcm() {
-    constexpr double duration = 0.85;
-    const std::size_t frames = static_cast<std::size_t>(kSampleRate * duration);
-    std::vector<float> pcm(frames, 0.0f);
-    std::uint32_t rng = 0x12345678u;
-    double phase = 0.0;
-    float lpNoise = 0.0f;
-    for (std::size_t i = 0; i < frames; ++i) {
-        const double t = static_cast<double>(i) / kSampleRate;
-        const double u = t / duration;
-        const double freq = 380.0 + 1350.0 * std::pow(u, 1.35);
-        phase += kTwoPi * freq / kSampleRate;
-
-        const float raw = hashNoise(rng);
-        lpNoise = lpNoise * 0.78f + raw * 0.22f;
-
-        const float attack = static_cast<float>(std::min(1.0, t / 0.04));
-        const float decay = static_cast<float>(std::pow(1.0 - u, 1.4));
-        const float whistle = static_cast<float>(std::sin(phase)) * 0.28f;
-        const float whoosh = lpNoise * 0.45f;
-        pcm[i] = std::clamp((whistle + whoosh) * attack * decay, -0.95f, 0.95f);
-    }
-    return pcm;
-}
-
-std::vector<float> generateExplosionPcm(bool secondary) {
-    const double duration = secondary ? 0.90 : 1.45;
-    const std::size_t frames = static_cast<std::size_t>(kSampleRate * duration);
-    std::vector<float> pcm(frames, 0.0f);
-    std::uint32_t rng = secondary ? 0x9E3779B9u : 0xA5A5F00Du;
-    double bassPhase = 0.0;
-    float bp = 0.0f;
-    float crackleEnv = 0.0f;
-    for (std::size_t i = 0; i < frames; ++i) {
-        const double t = static_cast<double>(i) / kSampleRate;
-        const double bassFreq = (secondary ? 150.0 : 105.0) * std::exp(-t * 6.0) + (secondary ? 48.0 : 28.0);
-        bassPhase += kTwoPi * bassFreq / kSampleRate;
-        const float boom = static_cast<float>(std::sin(bassPhase) * std::exp(-t * (secondary ? 7.5 : 4.2)));
-
-        const float white = hashNoise(rng);
-        bp = bp * (secondary ? 0.45f : 0.68f) + white * (secondary ? 0.55f : 0.32f);
-        const float blast = bp * static_cast<float>(std::exp(-t * (secondary ? 5.2 : 3.1)));
-
-        if (i % (secondary ? 210u : 340u) == 0 && (rng & 3u) == 0u) {
-            crackleEnv = 0.55f * static_cast<float>(std::exp(-t * 1.8));
-        }
-        crackleEnv *= 0.992f;
-        const float crackle = white * crackleEnv;
-
-        const float attack = static_cast<float>(std::min(1.0, t / 0.008));
-        const float sample = (boom * 0.65f + blast * 0.55f + crackle * 0.45f) * attack;
-        pcm[i] = std::clamp(sample, -0.95f, 0.95f);
-    }
-    return pcm;
-}
 
 std::vector<float> generateAmbientBgmPcm() {
     constexpr double duration = 12.0;
@@ -118,6 +58,22 @@ std::string findExistingAudioFile(std::initializer_list<const char*> candidates)
     }
     return {};
 }
+
+std::vector<float> loadEffect(const char* path) {
+    auto config = ma_decoder_config_init(ma_format_f32, 1, kSampleRate);
+    ma_uint64 count = 0;
+    void* data = nullptr;
+    if (ma_decode_file(path, &config, &count, &data) != MA_SUCCESS || count == 0) {
+        ma_free(data, &config.allocationCallbacks);
+        std::cerr << "Could not load firework sound: " << path << '\n';
+        return {};
+    }
+    const auto release = [&config](void* buffer) { ma_free(buffer, &config.allocationCallbacks); };
+    const std::unique_ptr<void, decltype(release)> pcm(data, release);
+    const auto* samples = static_cast<const float*>(pcm.get());
+    return {samples, samples + count};
+}
+
 } // namespace
 
 struct Audio::Impl {
@@ -128,6 +84,7 @@ struct Audio::Impl {
         ma_audio_buffer buffer{};
         bool hasSound = false;
         bool hasBuffer = false;
+        float gain = 0.f;
 
         void release() {
             if (hasSound) {
@@ -152,8 +109,6 @@ struct Audio::Impl {
     std::vector<float> secondaryPcm;
     std::vector<float> bgmPcm;
 
-    std::string launchFile;
-    std::string explosionFile;
     std::string bgmFile;
 
     std::array<Voice, kVoiceCount> voices{};
@@ -173,13 +128,11 @@ struct Audio::Impl {
         }
         ready = true;
 
-        launchPcm = generateLaunchPcm();
-        explosionPcm = generateExplosionPcm(false);
-        secondaryPcm = generateExplosionPcm(true);
+        launchPcm = loadEffect("assets/audio/launch.wav");
+        explosionPcm = loadEffect("assets/audio/explosion.wav");
+        secondaryPcm = loadEffect("assets/audio/secondary.wav");
         bgmPcm = generateAmbientBgmPcm();
 
-        launchFile = findExistingAudioFile({"assets/audio/launch.wav", "assets/audio/launch.mp3", "assets/audio/launch.ogg"});
-        explosionFile = findExistingAudioFile({"assets/audio/explosion.wav", "assets/audio/explosion.mp3", "assets/audio/explosion.ogg"});
         bgmFile = findExistingAudioFile({"assets/audio/bgm.wav", "assets/audio/bgm.mp3", "assets/audio/bgm.ogg"});
 
         initBgm();
@@ -249,47 +202,49 @@ struct Audio::Impl {
         return recycled;
     }
 
-    void playEffect(const std::string& filePath, const std::vector<float>& fallbackPcm,
+    void rebalanceVoices() {
+        float total = 0.f;
+        for (const auto& voice : voices) {
+            if (voice.hasSound && ma_sound_is_playing(&voice.sound)) total += voice.gain;
+        }
+        const float ceiling = settings.music ? .68f : .90f;
+        const float mixGain = total > ceiling ? ceiling / total : 1.f;
+        for (auto& voice : voices) {
+            if (voice.hasSound && ma_sound_is_playing(&voice.sound)) {
+                ma_sound_set_volume(&voice.sound, voice.gain * mixGain);
+            }
+        }
+    }
+
+    void playEffect(const std::vector<float>& pcm,
                     const glm::vec3& position, float gain, float pitch) {
         if (!settings.sound || settings.muted || paused) return;
         ++acceptedCount;
-        if (!ready) return;
+        if (!ready || pcm.empty()) return;
 
         Voice* voice = acquireVoice();
-        bool loaded = false;
-
-        if (!filePath.empty()) {
-            if (ma_sound_init_from_file(&engine, filePath.c_str(), MA_SOUND_FLAG_NO_SPATIALIZATION, nullptr, nullptr, &voice->sound) == MA_SUCCESS) {
-                voice->hasSound = true;
-                loaded = true;
-            }
-        }
-        if (!loaded && !fallbackPcm.empty()) {
-            ma_audio_buffer_config cfg = ma_audio_buffer_config_init(
-                ma_format_f32, 1, fallbackPcm.size(), fallbackPcm.data(), nullptr);
-            cfg.sampleRate = kSampleRate;
-            if (ma_audio_buffer_init(&cfg, &voice->buffer) == MA_SUCCESS) {
-                voice->hasBuffer = true;
-                if (ma_sound_init_from_data_source(&engine, &voice->buffer, MA_SOUND_FLAG_NO_SPATIALIZATION, nullptr, &voice->sound) == MA_SUCCESS) {
-                    voice->hasSound = true;
-                    loaded = true;
-                }
-            }
-        }
-        if (!loaded) {
+        auto config = ma_audio_buffer_config_init(
+            ma_format_f32, 1, pcm.size(), pcm.data(), nullptr);
+        config.sampleRate = kSampleRate;
+        if (ma_audio_buffer_init(&config, &voice->buffer) != MA_SUCCESS) return;
+        voice->hasBuffer = true;
+        if (ma_sound_init_from_data_source(&engine, &voice->buffer,
+                MA_SOUND_FLAG_NO_SPATIALIZATION, nullptr, &voice->sound) != MA_SUCCESS) {
             voice->release();
             return;
         }
+        voice->hasSound = true;
 
-        const float dist = glm::length(position);
-        const float distGain = 1.0f / (1.0f + 0.008f * dist);
-        const float pan = std::clamp(position.x / 45.0f, -0.8f, 0.8f);
-
+        const float distGain = 1.f / (1.f + .006f * glm::length(position));
+        const float pan = std::clamp(position.x / 60.f, -.7f, .7f);
+        voice->gain = gain * distGain;
         ma_sound_set_pan(&voice->sound, pan);
-        ma_sound_set_pitch(&voice->sound, std::clamp(pitch, 0.65f, 1.5f));
-        ma_sound_set_volume(&voice->sound, std::clamp(gain * distGain, 0.05f, 1.0f));
+        ma_sound_set_pitch(&voice->sound, pitch);
+        ma_sound_set_volume(&voice->sound, 0.f);
         ma_sound_start(&voice->sound);
+        rebalanceVoices();
     }
+
 };
 
 Audio::Audio() : impl_(std::make_unique<Impl>()) {
@@ -303,12 +258,14 @@ Audio::~Audio() {
 }
 
 void Audio::configure(AudioSettings settings, bool paused) {
+    const bool musicChanged = impl_->settings.music != settings.music;
     impl_->settings = settings;
     impl_->paused = paused;
     if (!impl_->ready) return;
 
     const float master = settings.muted ? 0.0f : std::clamp(settings.volume, 0.0f, 1.0f);
     ma_engine_set_volume(&impl_->engine, master);
+    if (musicChanged) impl_->rebalanceVoices();
 
     if (paused || settings.muted || !settings.sound) {
         for (auto& v : impl_->voices) {
@@ -337,19 +294,17 @@ void Audio::configure(AudioSettings settings, bool paused) {
 
 void Audio::onLaunch(const LaunchEvent& event) {
     if (!(event.intensity > 0.0f)) return;
-    const float typePitch = 0.94f + 0.03f * static_cast<float>(static_cast<int>(event.type));
-    const float gain = std::clamp(0.45f + 0.25f * event.intensity, 0.25f, 0.9f);
-    impl_->playEffect(impl_->launchFile, impl_->launchPcm, event.position, gain, typePitch);
+    const float pitch = .98f + .012f * static_cast<float>(static_cast<int>(event.type));
+    impl_->playEffect(impl_->launchPcm, event.position, .46f, pitch);
 }
 
 void Audio::onExplosion(const ExplosionEvent& event) {
     if (!(event.intensity > 0.0f)) return;
-    const auto& fallback = event.secondary ? impl_->secondaryPcm : impl_->explosionPcm;
-    const float basePitch = event.secondary ? 1.18f : 0.92f;
-    const float typeOffset = 0.04f * static_cast<float>(static_cast<int>(event.type));
-    const float baseGain = event.secondary ? 0.55f : 0.85f;
-    const float gain = std::clamp(baseGain * std::max(0.35f, event.intensity), 0.2f, 1.0f);
-    impl_->playEffect(impl_->explosionFile, fallback, event.position, gain, basePitch + typeOffset);
+    const auto& pcm = event.secondary ? impl_->secondaryPcm : impl_->explosionPcm;
+    const float typeOffset = .012f * static_cast<float>(static_cast<int>(event.type));
+    const float intensity = std::clamp(event.intensity / 6.f, .65f, 1.1f);
+    const float gain = (event.secondary ? .30f : .88f) * intensity;
+    impl_->playEffect(pcm, event.position, gain, .97f + typeOffset);
 }
 
 void Audio::reset() {

@@ -8,6 +8,7 @@ struct Light { vec3 position; vec3 color; float power; float radius; };
 uniform Light lights[12];
 uniform float lightCount;
 uniform vec3 eye;
+const float flashGain = 1.2;
 
 float hash(vec2 p) {
     vec3 q = fract(vec3(p.xyx) * .1031);
@@ -53,7 +54,8 @@ void main() {
     }
     albedo *= mix(vec3(1),vec3(.54,.62,.66),wetness*.83);
     vec3 moon = normalize(vec3(-.53,.32,-1));
-    vec3 color = albedo * (vec3(.016,.023,.048) + vec3(.026,.039,.076)*max(dot(N,moon),0.0));
+    // 环境光与月光压得较暗，让烟花点光源成为地面上的主要光照，闪烁对比更明显。
+    vec3 color = albedo * (vec3(.008,.012,.027) + vec3(.015,.023,.046)*max(dot(N,moon),0.0));
     for (int i=0; i<int(lightCount); ++i) {
         vec3 offset = lights[i].position-world;
         float dist = max(length(offset), .001);
@@ -63,10 +65,11 @@ void main() {
         float specular = specularWeight*mix(1.0,.43,wetness)*pow(max(dot(N,H),0.0),shininess);
         float range = max(lights[i].radius,1.0);
         float x = dist / range;
-        float attenuation = 1.0 / (1.0+2.0*x+1.4*x*x);
-        color += lights[i].color * lights[i].power * attenuation * lambert * (albedo + specular);
+        // 衰减比常规更平缓，使数十米外的湖岸和山坡也能被爆炸照亮。
+        float attenuation = 1.0 / (1.0+1.2*x+.8*x*x);
+        color += lights[i].color * lights[i].power * flashGain * attenuation * lambert * (albedo + specular);
     }
     float haze = 1.0-exp(-max(0.0,length(eye-world)-30.0)*.0033);
-    color = mix(color, vec3(.014,.022,.045), haze*.84);
+    color = mix(color, vec3(.010,.016,.034), haze*.84);
     fragment = vec4(color,1.0);
 }

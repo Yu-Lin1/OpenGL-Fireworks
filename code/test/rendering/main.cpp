@@ -619,6 +619,35 @@ int checkRendering() {
         scene.post.setReflectionClip(true);
     }
 
+    // Verify that Bloom returns the blend parameters present at the call to present().
+    {
+        scene.post.beginHDR();
+        glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_DST_ALPHA);
+        glBlendEquationSeparate(GL_FUNC_REVERSE_SUBTRACT, GL_FUNC_SUBTRACT);
+        glBlendColor(.1f, .2f, .3f, .4f);
+        scene.post.present(RenderSettings{});
+
+        GLint srcRgb, dstRgb, srcAlpha, dstAlpha, equationRgb, equationAlpha;
+        GLfloat color[4];
+        glGetIntegerv(GL_BLEND_SRC_RGB, &srcRgb);
+        glGetIntegerv(GL_BLEND_DST_RGB, &dstRgb);
+        glGetIntegerv(GL_BLEND_SRC_ALPHA, &srcAlpha);
+        glGetIntegerv(GL_BLEND_DST_ALPHA, &dstAlpha);
+        glGetIntegerv(GL_BLEND_EQUATION_RGB, &equationRgb);
+        glGetIntegerv(GL_BLEND_EQUATION_ALPHA, &equationAlpha);
+        glGetFloatv(GL_BLEND_COLOR, color);
+        expect(srcRgb == GL_SRC_ALPHA && dstRgb == GL_ONE_MINUS_SRC_ALPHA &&
+               srcAlpha == GL_ONE && dstAlpha == GL_ONE_MINUS_DST_ALPHA &&
+               equationRgb == GL_FUNC_REVERSE_SUBTRACT && equationAlpha == GL_FUNC_SUBTRACT &&
+               std::abs(color[0] - .1f) < .001f && std::abs(color[1] - .2f) < .001f &&
+               std::abs(color[2] - .3f) < .001f && std::abs(color[3] - .4f) < .001f,
+               "Bloom must restore blend factors, equations and color");
+
+        glBlendFunc(GL_ONE, GL_ZERO);
+        glBlendEquation(GL_FUNC_ADD);
+        glBlendColor(0.f, 0.f, 0.f, 0.f);
+    }
+
     // 完整画面：先把绘制状态设为调用方的常见配置，再验证通道结束后原样交还
     Options options;
     {

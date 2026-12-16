@@ -8,7 +8,7 @@
 
 namespace fw {
 namespace {
-constexpr int kBloomPasses = 5;   // 半分辨率链上五次递进式双向高斯，光晕可覆盖数十像素
+constexpr int kBloomPasses = 6;   // 六级降采样辉光（1/2 至 1/64 分辨率），由紧到宽逐级叠加
 
 bool contextAlive() {
     return glfwGetCurrentContext() != nullptr;

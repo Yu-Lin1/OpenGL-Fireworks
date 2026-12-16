@@ -12,6 +12,9 @@ uniform float time;
 uniform float rippleEnabled;
 uniform float reflectionEnabled;
 uniform sampler2D reflectionTexture;
+uniform float impactCount;
+uniform vec3 impactPositionAge[16];
+uniform vec3 impactColor[16];
 
 float hash(vec2 p) {
     vec3 q = fract(vec3(p.xyx) * .1031);
@@ -56,13 +59,31 @@ vec3 reflectedColor(vec2 uv, vec2 spread) {
     }
     // Compress intense HDR sparks before the final bloom pass, preserving hue.
     float peak = max(color.r,max(color.g,color.b));
-    return color / (1.0 + .38*peak);
+    // Lift bright, sparse firework highlights without lifting the dark sky.
+    return color * (1.0 + .9*smoothstep(.045,.40,peak)) / (1.0 + .18*peak);
 }
 
 void main() {
     vec2 p = world.xz;
     float footprint = max(length(dFdx(p)),length(dFdy(p)));
     vec2 slope = lakeSlope(p,footprint);
+    vec3 impactGlints = vec3(0.0);
+    for (int i = 0; i < int(impactCount); ++i) {
+        vec3 impact = impactPositionAge[i];
+        float age = impact.z;
+        vec2 offset = p - impact.xy;
+        float distanceToImpact = length(offset);
+        if (distanceToImpact > 4.0 || age >= 1.1) continue;
+        float fade = 1.0 - smoothstep(0.15,1.1,age);
+        float front = distanceToImpact - age*2.8;
+        float width = .12 + min(footprint,.25);
+        float ring = exp(-abs(front)/width);
+        float inner = exp(-abs(front+.36)/width)*smoothstep(.08,.22,age);
+        float spark = exp(-distanceToImpact*8.0-age*23.0);
+        impactGlints += (impactColor[i] + .16) * (spark*.7 + (ring+.35*inner)*fade*.17);
+        slope += rippleEnabled * offset / max(distanceToImpact,.1) *
+                 sin(front*12.0)*ring*fade*.026;
+    }
     vec3 N = normalize(vec3(-slope.x,1.0,-slope.y));
     vec3 toEye = eye-world;
     float distanceToEye = length(toEye);
@@ -94,18 +115,18 @@ void main() {
         chop += .50*(noise(wind*vec2(1.35,8.1)+time*.28)-.5);
         chop *= rippleEnabled*(1.0-smoothstep(.12,.8,footprint));
         uv.x += dot(slope,across) * .13;
-        uv.y += dot(slope,along)*.68 + chop*.064;
+        uv.y += dot(slope,along)*.46 + chop*.032;
         vec2 edge = min(uv,1.0-uv);
         float visible = smoothstep(0.0,.035,min(edge.x,edge.y));
         vec2 pixel = 1.0/vec2(textureSize(reflectionTexture,0));
-        vec2 spread = pixel * mix(vec2(1.1,1.8),vec2(3.8,4.7),distanceBlur);
+        vec2 spread = pixel * mix(vec2(.75,1.15),vec2(2.6,3.4),distanceBlur);
         spread *= 1.0 + .25*bedVisibility;
         sky = mix(sky,reflectedColor(uv,spread),visible);
     }
     // Mild changes in roughness break up the regular mirror image in the foreground.
     float ripplePatches = noise(p*vec2(.24,.59)+vec2(.035,-.027)*time);
     float roughness = mix(1.0,mix(.63,1.0,ripplePatches),rippleEnabled*(1.0-distanceBlur*.6));
-    float reflectance = (.050+.71*fresnel) * mix(1.0,.82,bedVisibility) * roughness;
+    float reflectance = (.105+.76*fresnel) * mix(1.0,.82,bedVisibility) * roughness;
     vec3 color = mix(water,sky,reflectance);
     for (int i=0; i<int(lightCount); ++i) {
         vec3 delta = lights[i].position-world;
@@ -114,11 +135,11 @@ void main() {
         vec3 H = normalize(V+L+vec3(0,.0001,0));
         float x = dist/max(lights[i].radius,1.0);
         float lambert = max(dot(N,L),0.0);
-        float glint = pow(max(dot(N,H),0.0),280.0);
+        float glint = pow(max(dot(N,H),0.0),135.0);
         float glintVariation = mix(.34, .88, noise(p*vec2(.46,1.27)+vec2(.08,-.11)*time));
         glintVariation = mix(1.0,glintVariation,rippleEnabled);
         color += lights[i].color * lights[i].power *
-                 ((.0025+.004*bedVisibility)*lambert+.050*glint*glintVariation*lambert)/(1.0+2.0*x+1.4*x*x);
+                 ((.0025+.004*bedVisibility)*lambert+.14*glint*glintVariation*lambert)/(1.0+2.0*x+1.4*x*x);
     }
-    fragment = vec4(color,1.0);
+    fragment = vec4(color + impactGlints,1.0);
 }

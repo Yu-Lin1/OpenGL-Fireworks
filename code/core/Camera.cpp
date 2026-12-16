@@ -156,7 +156,7 @@ void Camera::update(float dt) {
         c.fov=glm::mix(c.startFov,k.fov,t);
         return;
     }
-    c.destination=viewpoint(c.shot);
+    c.destination=c.shot==Shot::Front ? settings.fixedEye : viewpoint(c.shot);
     if (mode()==CameraMode::Orbit) {
         c.angle+=settings.rate*dt;
         c.destination={settings.radius*std::sin(c.angle),std::max(.5f,settings.height),
@@ -172,7 +172,7 @@ void Camera::update(float dt) {
     float a=azimuth+std::remainder(delta,6.2831853f)*t;
     float r=glm::mix(r0,r1,t);
     c.eye=t>=1 ? c.destination : glm::vec3(r*std::sin(a),glm::mix(c.start.y,c.destination.y,t),r*std::cos(a));
-    auto d=scene::target-c.destination;
+    auto d=(mode()==CameraMode::Fixed ? settings.fixedTarget : scene::target)-c.destination;
     float yaw=std::atan2(d.x,-d.z);
     c.yaw=c.startYaw+t*std::remainder(yaw-c.startYaw,6.2831853f);
     c.pitch=glm::mix(c.startPitch,std::atan2(d.y,std::hypot(d.x,d.z)),t);

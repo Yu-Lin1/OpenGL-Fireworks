@@ -11,6 +11,8 @@ public:
     Water(const Water&) = delete;
     Water& operator=(const Water&) = delete;
 
+    void addImpacts(const std::vector<WaterImpact>& impacts, float time);
+    void resetImpacts();
     void draw(const View& view, const Lights& lights, ReflectionMap reflection,
               float simulationTime, const RenderSettings& settings) const;
 

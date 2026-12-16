@@ -23,7 +23,7 @@ struct Session {
         glfwTerminate();
     }
 };
-int Application::run(bool smoke) {
+int Application::runFramework(bool smoke) {
     Session session;
     if (!glfwInit()) throw std::runtime_error("GLFW initialization failed");
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR,3);
@@ -61,7 +61,8 @@ int Application::run(bool smoke) {
     double mx=0,my=0;
     glfwGetCursorPos(w,&mx,&my);
     int smokeFrame=0;
-    const bool capture=smoke && std::getenv("FW_CAPTURE");
+    const char* captureFlag=std::getenv("FW_CAPTURE");
+    const bool capture=smoke && captureFlag && *captureFlag;
     while (!glfwWindowShouldClose(w)) {
         glfwPollEvents();
         int a,b;

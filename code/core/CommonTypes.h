@@ -52,6 +52,10 @@ struct View {
     glm::mat4 view{1.f}, projection{1.f};
     glm::vec3 eye{0.f};
 };
+struct WaterImpact {
+    glm::vec3 position;
+    glm::vec3 color;
+};
 struct ReflectionMap {
     unsigned int texture = 0;       // 借用 GL_TEXTURE_2D，0 表示关闭
     glm::mat4 viewProjection{1.f};
